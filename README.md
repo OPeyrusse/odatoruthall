@@ -12,8 +12,7 @@ Three applications, one server, one operator:
   working days, the tasks worked on each of them, the lines that led to each
   task, and the time logged against it through the Jira worklog API.
   Once a minute, it can also take the operator off the pull requests they
-  have approved, and hand those they requested changes on back to their
-  author.
+  have approved or requested changes on, and hand them back to their author.
 - **owldesk** — automated code reviews of pull requests, run by
   [Owllie](https://github.com/OPeyrusse/owllie) in a Claude cloud session:
   paste a pull request link, follow the run while it goes, then read its
@@ -85,12 +84,10 @@ given, so with those you export the variables yourself.
 The operator is assigned to a pull request to review it, and the assignment
 outlives the review. With the switch on in **settings › Reassignment** and
 `GITHUB_ASSIGN_TOKEN` given to the process, a pass runs every minute inside the
-collection window:
-
-- **approved** → the operator is removed from the assignees, and nothing else;
-- **changes requested** → the author is assigned, then the operator removed —
-  unless the author is not a GitHub user (a GitHub App's bot, a deleted
-  account), who is assigned nothing.
+collection window. On a pull request the operator has **approved** or
+**requested changes** on, the author is assigned, so that they know it is
+their turn, then the operator removed — unless the author is not a GitHub user
+(a GitHub App's bot, a deleted account), who is assigned nothing.
 
 The verdict is the operator's latest review that is not a comment, and it acts
 only when it is newer than the operator's latest assignment to the pull

@@ -107,8 +107,9 @@
                      :reviews [(approved "grace" (- now (t/days 1)) "head")]})]}
 
      ;; What the reassignment pass finds assigned to ada once it is switched
-     ;; on: one pull request of each verdict, a bot's change request, and a
-     ;; review ada was re-assigned after, which the pass leaves alone.
+     ;; on: an approval and a change request, each handed back to its author,
+     ;; a bot's change request, and a review ada was re-assigned after, which
+     ;; the pass leaves alone.
      :assigned-pull-requests
      (let [assigned (fn [owner name number facts]
                       (merge {:repository {:owner owner :name name}
