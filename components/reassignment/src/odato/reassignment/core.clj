@@ -64,12 +64,11 @@
   author first, so that a failure on either write leaves the pull request a
   candidate for the next pass."
   [login pull-request]
-  (case (verdict login pull-request)
-    :approved [[:remove login]]
-    :changes-requested (if (:author-is-user pull-request)
-                         [[:add (:author pull-request)] [:remove login]]
-                         [[:remove login]])
-    nil []))
+  (if (verdict login pull-request)
+    (if (:author-is-user pull-request)
+      [[:add (:author pull-request)] [:remove login]]
+      [[:remove login]])
+    []))
 
 (defn- observe-budget! [sys budget]
   (when budget

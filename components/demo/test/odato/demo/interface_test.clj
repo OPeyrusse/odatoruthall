@@ -12,7 +12,8 @@
                                    :configuration demo/configuration})
         sys (assoc sys :assigner (:github sys))]
     (config/switch-reassignment! sys true)
-    (is (= [["acme/gear" 77 :remove "ada"]
+    (is (= [["acme/gear" 77 :add "grace"]
+            ["acme/gear" 77 :remove "ada"]
             ["acme/widget" 351 :add "linus"]
             ["acme/widget" 351 :remove "ada"]
             ["acme/widget" 433 :remove "ada"]]

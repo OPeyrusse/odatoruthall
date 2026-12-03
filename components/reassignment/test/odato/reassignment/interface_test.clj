@@ -50,9 +50,10 @@
 
 ;; --------------------------------------------------------------- the ruling
 
-(deftest an-approval-takes-the-operator-off
+(deftest an-approval-hands-it-back-to-its-author
   (let [{:keys [sys answer]} (pass [(pull-request 12 :reviews [(review :approved "2026-09-15T10:00:00Z")])])]
-    (is (= [[12 :remove "ada"]] (written answer)) "and nothing else")
+    (is (= [[12 :add "grace"] [12 :remove "ada"]] (written answer))
+        "the author first, then the operator")
     (is (= [] (written (reassignment/pass! sys)))
         "and the next pass no longer finds it assigned to the operator")))
 
@@ -65,8 +66,10 @@
   (let [{:keys [answer]} (pass [(pull-request 12 :author "dependabot" :author-is-user false
                                               :reviews [(review :changes-requested "2026-09-15T10:00:00Z")])
                                 (pull-request 13 :author nil :author-is-user false
-                                              :reviews [(review :changes-requested "2026-09-15T10:00:00Z")])])]
-    (is (= [[12 :remove "ada"] [13 :remove "ada"]] (written answer)))))
+                                              :reviews [(review :changes-requested "2026-09-15T10:00:00Z")])
+                                (pull-request 14 :author "renovate" :author-is-user false
+                                              :reviews [(review :approved "2026-09-15T10:00:00Z")])])]
+    (is (= [[12 :remove "ada"] [13 :remove "ada"] [14 :remove "ada"]] (written answer)))))
 
 (deftest the-verdict-is-the-latest-review-that-is-not-a-comment
   (let [{:keys [answer]}
@@ -79,7 +82,7 @@
                (pull-request 15 :reviews [(review :commented "2026-09-15T10:00:00Z")])
                (pull-request 16 :reviews [{:reviewer "grace" :verdict :approved
                                            :submitted-at (at "2026-09-15T10:00:00Z")}])])]
-    (is (= [[12 :remove "ada"] [13 :remove "ada"]] (written answer))
+    (is (= [[12 :add "grace"] [12 :remove "ada"] [13 :add "grace"] [13 :remove "ada"]] (written answer))
         "a comment is skipped over; a dismissed verdict, a comment alone or someone else's review acts on nothing")))
 
 (deftest an-assignment-newer-than-the-verdict-is-respected
@@ -92,14 +95,14 @@
                                            {:assignee "grace" :assigned-at (at "2026-09-15T09:30:00Z")}])
                (pull-request 14 :reviews [(review :approved "2026-09-15T09:00:00Z")]
                              :assignments [])])]
-    (is (= [[13 :remove "ada"] [14 :remove "ada"]] (written answer))
+    (is (= [[13 :add "grace"] [13 :remove "ada"] [14 :add "grace"] [14 :remove "ada"]] (written answer))
         "the operator re-assigned after the review stays; someone else's assignment is not theirs")))
 
 (deftest every-page-is-searched
   (let [{:keys [sys answer]}
         (pass (for [n [12 13 14]] (pull-request n :reviews [(review :approved "2026-09-15T10:00:00Z")]))
               :github {:page-size 2})]
-    (is (= [12 13 14] (map first (written answer))))
+    (is (= [12 13 14] (distinct (map first (written answer)))))
     (is (= 2 (searches sys)))))
 
 ;; ----------------------------------------------------------- partial failure
@@ -129,7 +132,7 @@
   (let [{:keys [sys]} (pass [(pull-request 12 :reviews [(review :approved "2026-09-15T10:00:00Z")])
                              (pull-request 13 :reviews [(review :changes-requested "2026-09-15T10:00:00Z")])])]
     (is (= [[13 [[:add "grace" nil] [:remove "ada" nil]]]
-            [12 [[:remove "ada" nil]]]]
+            [12 [[:add "grace" nil] [:remove "ada" nil]]]]
            (listed sys))
         "one line per pull request, its writes in the order they were made")
     (is (= {:repository widget :number 12 :title "Pull request 12"
@@ -142,7 +145,8 @@
 
 (deftest a-failed-write-is-listed-and-its-retry-replaces-it
   (let [changes [(pull-request 12 :reviews [(review :changes-requested "2026-09-15T10:00:00Z")])
-                 (pull-request 13 :reviews [(review :approved "2026-09-15T10:00:00Z")])]
+                 (pull-request 13 :author "renovate" :author-is-user false
+                               :reviews [(review :approved "2026-09-15T10:00:00Z")])]
         {:keys [sys]} (pass changes :github {:assignee-failures {:add-assignee :service-error}})]
     (is (= [[13 [[:remove "ada" nil]]]
             [12 [[:add "grace" :service-error]]]]

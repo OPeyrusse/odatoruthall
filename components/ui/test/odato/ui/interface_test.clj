@@ -225,7 +225,8 @@
                     :reviews [{:reviewer "ada" :verdict verdict :submitted-at (- now (t/hours 1))}]
                     :assignments []})
         sys (testing*/configured!
-             {:github {:assigned-pull-requests [(assigned 7 :approved)
+             {:github {:assigned-pull-requests [(assoc (assigned 7 :approved)
+                                                       :author "renovate" :author-is-user false)
                                                 (assigned 8 :changes-requested)]
                        :assignee-failures {:add-assignee :service-error}}})
         sys (assoc sys :assigner (:github sys))]

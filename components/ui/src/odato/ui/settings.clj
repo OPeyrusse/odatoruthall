@@ -180,8 +180,8 @@
              :class "flex flex-col gap-3 p-4"}
       [:p {:class parts/muted}
        (str "Every minute inside the collection window, take me off the open pull "
-            "requests of the tracked repositories I have approved, and hand those I "
-            "requested changes on back to their author.")]
+            "requests of the tracked repositories I have approved or requested "
+            "changes on, and hand them back to their author.")]
       [:label {:class "flex cursor-pointer items-center gap-2 text-sm"}
        [:input {:type "checkbox" :name "enabled" :value "on" :class "accent-sky-600"
                 :checked enabled?}]

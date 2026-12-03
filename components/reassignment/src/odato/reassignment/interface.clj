@@ -1,15 +1,13 @@
 (ns odato.reassignment.interface
   "Taking the operator off the open pull requests they have just ruled on, and
-  handing a change request back to its author.
+  handing them back to their author.
 
   Once a minute inside the collection window, a pass searches the open pull
   requests of the tracked repositories assigned to the operator, and edits the
   assignees of those whose latest verdict from the operator — their latest
-  review that is not a comment — is newer than their latest assignment:
-
-    approved           the operator is removed
-    changes requested  the author is assigned, when a GitHub user, then the
-                       operator removed
+  review that is not a comment, approving or requesting changes — is newer
+  than their latest assignment: the author is assigned, when a GitHub user,
+  then the operator removed.
 
   The pass reads none of gitdesk's snapshot. It searches with the operator's
   client, `:github`, and writes with `:assigner`, the client holding the

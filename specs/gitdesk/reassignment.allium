@@ -1,16 +1,15 @@
 -- allium: 3
 --
 -- Reassignment — taking the operator off the open pull requests they have
--- just ruled on, and handing a change request back to its author.
+-- just ruled on, and handing them back to their author.
 --
 -- The operator is assigned to a pull request to review it, and the
 -- assignment outlives the review. Once a minute, inside the collection
 -- window, a pass finds the open pull requests of the tracked repositories
 -- still assigned to the operator, and edits the assignees of those the
--- operator has ruled on since they were last assigned:
---
---   approved            -- the operator is removed, and nothing else
---   changes requested   -- the author is assigned, then the operator removed
+-- operator has ruled on since they were last assigned, approving or
+-- requesting changes: the author is assigned, so that they know it is their
+-- turn, then the operator removed.
 --
 -- The pass is gitdesk's neighbour, not part of it: it runs on its own
 -- schedule, reads GitHub for itself, and reads none of the snapshot. It
@@ -159,16 +158,19 @@ rule ReassignmentPassStarts {
         -- nothing waits on the budget's reset.
 }
 
-rule ApprovalTakesTheOperatorOff {
+rule RulingHandsItBack {
     when: AssignedPullRequestFound(pull_request)
     let verdict = latest_verdict(pull_request.operator_reviews)
     let operator = access/Connection{service: github}.account_login
     requires: verdict != null
-    requires: verdict.verdict = approved
+    requires: verdict.verdict in {approved, changes_requested}
     requires: pull_request.operator_assigned_at = null
         or verdict.submitted_at > pull_request.operator_assigned_at
     ensures:
-        AssigneeRemovalRequested(pull_request: pull_request, login: operator)
+        if pull_request.author_is_user:
+            AssigneeAdditionRequested(pull_request: pull_request, login: pull_request.author)
+        else:
+            AssigneeRemovalRequested(pull_request: pull_request, login: operator)
 
     @guidance
         -- The verdict is the operator's latest review that is not a comment:
@@ -180,26 +182,11 @@ rule ApprovalTakesTheOperatorOff {
         -- the operator themselves, makes the assignment newer than the
         -- verdict: the pull request is left alone until the operator reviews
         -- again, rather than undone every minute.
-}
-
-rule ChangeRequestHandsItBack {
-    when: AssignedPullRequestFound(pull_request)
-    let verdict = latest_verdict(pull_request.operator_reviews)
-    let operator = access/Connection{service: github}.account_login
-    requires: verdict != null
-    requires: verdict.verdict = changes_requested
-    requires: pull_request.operator_assigned_at = null
-        or verdict.submitted_at > pull_request.operator_assigned_at
-    ensures:
-        if pull_request.author_is_user:
-            AssigneeAdditionRequested(pull_request: pull_request, login: pull_request.author)
-        else:
-            AssigneeRemovalRequested(pull_request: pull_request, login: operator)
-
-    @guidance
-        -- The verdict reads as ApprovalTakesTheOperatorOff says. An author
-        -- that is not a GitHub user gets no assignment: only the operator is
-        -- removed.
+        --
+        -- An approval hands the pull request back as a change request does:
+        -- the author learns it is their turn, to merge it or to wait for
+        -- another review. An author that is not a GitHub user gets no
+        -- assignment: only the operator is removed.
 }
 
 rule AuthorAssigned {
@@ -220,9 +207,8 @@ rule AuthorAssigned {
 
 rule OperatorTakenOff {
     when: AssigneeRemoved(pull_request, login)
-    let verdict = latest_verdict(pull_request.operator_reviews)
     ensures:
-        if verdict.verdict = changes_requested and pull_request.author_is_user:
+        if pull_request.author_is_user:
             PullRequestReassigned(
                 pull_request: pull_request,
                 writes: [
@@ -236,14 +222,13 @@ rule OperatorTakenOff {
 
 rule AssigneeWriteFails {
     when: AssigneeWriteFailed(pull_request, login, failure)
-    let verdict = latest_verdict(pull_request.operator_reviews)
     let operator = access/Connection{service: github}.account_login
     ensures:
         if login != operator:
             PullRequestReassigned(
                 pull_request: pull_request,
                 writes: [{ operation: add, login: login, failure: failure }])
-        else if verdict.verdict = changes_requested and pull_request.author_is_user:
+        else if pull_request.author_is_user:
             PullRequestReassigned(
                 pull_request: pull_request,
                 writes: [
