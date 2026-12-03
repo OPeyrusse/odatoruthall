@@ -7,7 +7,10 @@
 (def config
   {:timesheet-days 5
    :min-entry-duration-ms (t/minutes 1)
-   :max-entry-duration-ms (t/hours 24)})
+   :max-entry-duration-ms (t/hours 24)
+   ;; Worklogs written to Jira at once when a day is submitted. Jira Cloud
+   ;; throttles a burst from one account, so the window stays small.
+   :submission-concurrency 5})
 
 (defn conn [sys] (db/durable (:store sys)))
 (defn- volatile* [sys] (db/volatile* (:store sys)))

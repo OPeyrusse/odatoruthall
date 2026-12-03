@@ -109,6 +109,29 @@
       (is (:is-settled (worklog/day sys today))))
     (is (= 1 (count (jira/worklogs (:jira sys)))))))
 
+(deftest a-day-reaches-jira-a-few-worklogs-at-a-time
+  (let [keys (map #(str "PAR-" %) (range 1 13))
+        sys (installation :jira {:issues (into {} (for [k keys]
+                                                    [k {:summary k :status "To Do"
+                                                        :url (str "https://jira/" k)
+                                                        :is-closed false}]))})
+        _ (doseq [k keys] (filled-day sys today k "1h"))
+        in-flight (atom 0)
+        peak (atom 0)
+        write jira/write-worklog]
+    (with-redefs [jira/write-worklog
+                  (fn [client request]
+                    (swap! peak max (swap! in-flight inc))
+                    (try (Thread/sleep 50)
+                         (write client request)
+                         (finally (swap! in-flight dec))))]
+      (let [outcome (worklog/submit-day! sys today)]
+        (is (= 12 (:acknowledged outcome)))))
+    (is (< 1 @peak) "the writes overlap")
+    (is (<= @peak (:submission-concurrency worklog/config))
+        "but no more of them wait on Jira than the window allows")
+    (is (= 12 (count (jira/worklogs (:jira sys)))))))
+
 (deftest a-day-is-submitted-once-at-a-time
   (let [sys (installation)]
     (filled-day sys today "ABC-1" "1h")
