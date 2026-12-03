@@ -24,6 +24,43 @@
 
 (def ^:private page-size 50)
 
+;; ------------------------------------------------------------ rate limits
+
+(def ^:private retry-defaults
+  ;; Jira Cloud answers a burst it will not serve with 429 and the seconds to
+  ;; wait in `Retry-After`; without one, the wait doubles from a second.
+  {:max-retries 4
+   :base-backoff-ms 1000
+   :max-backoff-ms 30000})
+
+(defn- retry-after-ms [response]
+  (some-> (http/header response "retry-after") str/trim parse-long (* 1000)))
+
+(defn- backoff-ms [{:keys [base-backoff-ms max-backoff-ms]} response attempt]
+  (min max-backoff-ms
+       (or (retry-after-ms response)
+           ;; Jitter, so that writes throttled together do not all come back
+           ;; together.
+           (let [doubled (* base-backoff-ms (bit-shift-left 1 attempt))]
+             (+ doubled (rand-int (inc (quot doubled 2))))))))
+
+(defn- throttled? [response]
+  (or (= 429 (:status response))
+      (and (= 503 (:status response)) (retry-after-ms response))))
+
+(defn- request
+  "One call to Jira, made again while Jira says it is throttling this account.
+  A throttled call was not carried out, so making it again, a write included,
+  does not do it twice."
+  [api req]
+  (let [retry (::retry api)]
+    (loop [attempt 0]
+      (let [response (http/request api req)]
+        (if (and (throttled? response) (< attempt (:max-retries retry)))
+          (do (Thread/sleep (long (backoff-ms retry response attempt)))
+              (recur (inc attempt)))
+          response)))))
+
 (defn- failure-of [response]
   (cond
     (:error response) :lookup-unavailable
@@ -62,7 +99,7 @@
               from to))))
 
 (defn- search [api jql start-at]
-  (http/request api {:method :get :path "/rest/api/3/search/jql"
+  (request api {:method :get :path "/rest/api/3/search/jql"
                      :query {:jql jql :startAt start-at :maxResults page-size
                              :fields "summary,status,created,updated"}}))
 
@@ -77,7 +114,7 @@
    :issue-keys #{(:key issue)}})
 
 (defn- comments-on [api base-url login day-starts-at issue]
-  (let [response (http/request api {:method :get
+  (let [response (request api {:method :get
                                     :path (str "/rest/api/3/issue/" (:key issue) "/comment")
                                     :query {:maxResults 100 :orderBy "-created"}})]
     (when (http/ok? response)
@@ -123,7 +160,7 @@
   `startedAfter`/`startedBefore` are epoch milliseconds, so the half-open day
   is exactly one day with nothing double-counted between adjacent ones."
   [{:keys [api]} {:keys [issue day-starts-at login]}]
-  (let [response (http/request api {:method :get
+  (let [response (request api {:method :get
                                     :path (str "/rest/api/3/issue/" issue "/worklog")
                                     :query {:startedAfter day-starts-at
                                             :startedBefore (+ day-starts-at (t/days 1))
@@ -156,7 +193,7 @@
 (defrecord JiraClient [api base-url]
   protocol/JiraClient
   (-whoami [_]
-    (let [response (http/request api {:method :get :path "/rest/api/3/myself"})]
+    (let [response (request api {:method :get :path "/rest/api/3/myself"})]
       (if (http/ok? response)
         {:login (or (get-in response [:body :accountId])
                     (get-in response [:body :emailAddress]))}
@@ -165,7 +202,7 @@
                     :service-unreachable)})))
 
   (-fetch-issue [_ issue-key]
-    (let [response (http/request api {:method :get
+    (let [response (request api {:method :get
                                       :path (str "/rest/api/3/issue/" issue-key)
                                       :query {:fields "summary,status"}})]
       (if (http/ok? response)
@@ -179,7 +216,7 @@
   (-write-worklog [_ {:keys [issue worklog-id started-at duration-ms]}]
     (let [body {:started (started-field started-at)
                 :timeSpentSeconds (max 60 (quot (long duration-ms) 1000))}
-          response (http/request api
+          response (request api
                                  (if worklog-id
                                    {:method :put
                                     :path (str "/rest/api/3/issue/" issue "/worklog/" worklog-id)
@@ -193,7 +230,7 @@
         :else {:failure :worklog-refused})))
 
   (-delete-worklog [_ {:keys [issue worklog-id]}]
-    (let [response (http/request api {:method :delete
+    (let [response (request api {:method :delete
                                       :path (str "/rest/api/3/issue/" issue
                                                  "/worklog/" worklog-id)})]
       (cond
@@ -203,16 +240,17 @@
         (:error response) {:failure :jira-unreachable}
         :else {:failure :worklog-refused}))))
 
-(defn client [{:keys [base-url email token timeout-ms]}]
+(defn client [{:keys [base-url email token timeout-ms retry]}]
   (let [basic (when (and email token)
                 (.encodeToString (Base64/getEncoder)
                                  (.getBytes (str email ":" token) "UTF-8")))]
     (->JiraClient
-     (http/client {:base-url base-url
-                   :timeout-ms timeout-ms
-                   :headers (cond-> {"accept" "application/json"
-                                     "user-agent" "odatoruthall"}
-                              basic (assoc "authorization" (str "Basic " basic))
-                              (and token (not basic))
-                              (assoc "authorization" (str "Bearer " token)))})
+     (-> (http/client {:base-url base-url
+                       :timeout-ms timeout-ms
+                       :headers (cond-> {"accept" "application/json"
+                                         "user-agent" "odatoruthall"}
+                                  basic (assoc "authorization" (str "Basic " basic))
+                                  (and token (not basic))
+                                  (assoc "authorization" (str "Bearer " token)))})
+         (assoc ::retry (merge retry-defaults retry)))
      base-url)))
