@@ -6,7 +6,8 @@
   (:require [odato.access.interface :as access]
             [odato.db.interface :as db]
             [odato.jira.interface :as jira]
-            [odato.worklog.core :as core]))
+            [odato.worklog.core :as core])
+  (:import (java.util.concurrent Executors Semaphore)))
 
 (defn- acknowledged! [sys e worklog-id]
   (db/put! (core/conn sys) :wl-entry/id (:id e)
@@ -42,6 +43,22 @@
       (do (rejected! sys e failure) :rejected)
       (do (acknowledged! sys e (:worklog-id answer)) :acknowledged))))
 
+(defn- submit-entries!
+  "Each entry's EntrySubmitted, at most `:submission-concurrency` of them
+  waiting on Jira at once. The outcomes come back in the entries' order."
+  [sys entries]
+  (let [window (Semaphore. (int (:submission-concurrency core/config)))]
+    (with-open [executor (Executors/newVirtualThreadPerTaskExecutor)]
+      (->> entries
+           (mapv (fn [e]
+                   (.submit executor
+                            ^java.util.concurrent.Callable
+                            (fn []
+                              (.acquire window)
+                              (try (submit-entry! sys e)
+                                   (finally (.release window)))))))
+           (mapv deref)))))
+
 (defn submit-day!
   "DaySubmitted / DayNotSubmitted. Only what Jira does not already hold is
   sent: entries acknowledged and untouched since are left alone, and an entry
@@ -66,7 +83,7 @@
               (if (empty? pending)
                 (do (core/emit! sys {:type :worklog/nothing-to-submit :day day-starts-at})
                     {:ok false :fault :nothing-to-submit})
-                (let [outcomes (mapv #(submit-entry! sys %) pending)
+                (let [outcomes (submit-entries! sys pending)
                       counted (frequencies outcomes)]
                   (core/emit! sys {:type :worklog/day-submitted :day day-starts-at
                                    :acknowledged (get counted :acknowledged 0)
