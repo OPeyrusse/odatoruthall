@@ -318,6 +318,29 @@
                           (demo/branch pr-351 merged))))
       (is (= 3 (count (review/reviews sys)))))))
 
+(deftest the-state-of-each-pull-request-reviewed-is-read-with-the-branches
+  (let [now (t/parse-instant testing/default-instant)
+        pr-351 {:owner "acme" :name "widget" :number 351 :author "linus" :title "Old one"}
+        open-id (demo/run-id (- now (t/hours 2)) "aa01")
+        merged-id (demo/run-id (- now (t/days 40)) "ee01")
+        sys (system {:branches {(demo/branch pr-412 open-id) (demo/done-run pr-412 open-id now)
+                                (demo/branch pr-351 merged-id) (demo/done-run pr-351 merged-id now)}})
+        reads #(count (calls-of sys :pull-request))
+        ref (fn [pr] {:repository {:owner (:owner pr) :name (:name pr)} :number (:number pr)})]
+    (testing "nothing is known before the first reading"
+      (is (nil? (review/pull-request-state sys (ref pr-412)))))
+    (testing "a reading of the branches reads each pull request once"
+      (review/tick! sys)
+      (is (= :open (:state (review/pull-request-state sys (ref pr-412)))))
+      (is (= :merged (:state (review/pull-request-state sys (ref pr-351)))))
+      (is (= 2 (reads))))
+    (testing "within the hour, the cycle reads none again"
+      (review/read-soon! sys)
+      (is (= 2 (reads))))
+    (testing "reading now reads the open one again, never the merged one"
+      (review/read-now! sys)
+      (is (= 3 (reads))))))
+
 (deftest removing-a-branch-needs-a-writer
   (let [{:keys [ids branches]} (seeded (t/parse-instant testing/default-instant))
         sys (system {:branches branches :writer? false})]

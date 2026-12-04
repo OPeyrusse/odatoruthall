@@ -225,6 +225,11 @@
        (or (:title latest) (pr-label pull-request))]
       [:a {:href (pr-url pull-request) :target "_blank" :rel "noreferrer"
            :class (str parts/faint " hover:underline")} (pr-label pull-request)]
+      (case (:state (review/pull-request-state sys pull-request))
+        :merged (parts/chip "merged" :violet)
+        :closed (parts/chip "closed" :neutral)
+        :open (parts/chip "open" :green)
+        nil)
       (run-count (count reviews))]
      [:ul (review-line sys latest)]]))
 

@@ -86,6 +86,16 @@
       (is (= 404 (:status (GET sys (str "/owldesk/review/" done-id "/nobody")))))
       (is (= 404 (:status (GET sys "/owldesk/review/20200101T0000Z-0000")))))))
 
+(deftest the-list-says-whether-each-pull-request-is-merged
+  (let [sys (installation)]
+    (POST sys "/settings/owldesk" settings-form)
+    (review/read-results! sys)
+    (testing "before its state is read, nothing is said of it"
+      (is (not (str/includes? (:body (GET sys "/owldesk")) ">open</span>"))))
+    (testing "reading now reads it, and the line shows it"
+      (review/read-now! sys)
+      (is (str/includes? (:body (GET sys "/owldesk")) ">open</span>")))))
+
 (deftest findings-are-judged-through-a-post
   (let [sys (installation)]
     (POST sys "/settings/owldesk" settings-form)

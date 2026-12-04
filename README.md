@@ -123,7 +123,11 @@ described in Owllie's README. Here:
 
 The results branches are read every minute while a review is in flight and
 every ten minutes otherwise; a quiet results repository costs two GitHub
-requests per reading (review branches, tuning branches). What you mark on
+requests per reading (review branches, tuning branches). Each line of the
+list also says whether its pull request is open, closed or merged, so you know
+what to clean up: that state is read with the branches at most once an hour
+per pull request (*Read the branches now* reads it at once), and never again
+once merged. What you mark on
 findings is kept in the installation's store, and survives the branches being
 cleaned up.
 

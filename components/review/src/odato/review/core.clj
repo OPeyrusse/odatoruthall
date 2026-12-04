@@ -324,6 +324,8 @@
 
 ;; ------------------------------------------------------------------ polling
 
+(declare read-all!)
+
 (defn tick!
   "ResultsReadDue: the branches are read at the active pace while a review —
   or, as `elsewhere-active?` says, a tuning — is in flight, and at the idle
@@ -337,7 +339,7 @@
                        (:idle-read-interval-ms timing))]
         (db/put! (volatile sys) :results-polling/scope :installation
                  {:results-polling/next-read-at (+ (now sys) interval)})
-        (submit! sys #(results/read! sys))))))
+        (submit! sys #(read-all! sys))))))
 
 (defn read-soon!
   "Opening a review page asks for a reading, unless one happened just now."
@@ -345,7 +347,7 @@
   (results/ensure-defaults! sys)
   (let [read-at (:results-polling/read-at (results/polling sys))]
     (when (or (nil? read-at) (<= (+ read-at (:page-read-interval-ms timing)) (now sys)))
-      (submit! sys #(results/read! sys)))))
+      (submit! sys #(read-all! sys)))))
 
 ;; ----------------------------------------------------------------- findings
 
@@ -413,27 +415,53 @@
 
 (defn writer-available? [sys] (some? (:results-writer sys)))
 
-(defn- pull-request-state [sys pull-request]
+(defn pull-request-state
+  "What GitHub last said of the pull request: `{:state :open|:closed|:merged
+  :closed-at}`, or nil before it was read."
+  [sys pull-request]
   (:review-pr/state (db/entity-map (db/db (volatile sys)) :review-pr/ident
                                    (pull-request-key pull-request))))
 
+(defn- state-due? [row force? now-ms]
+  (cond
+    (nil? row) true
+    (= :merged (get-in row [:review-pr/state :state])) false
+    force? true
+    :else (<= (+ (:review-pr/read-at row) (:pull-request-state-ttl-ms timing)) now-ms)))
+
 (defn refresh-pull-request-states!
-  "Reads, for every pull request reviewed, whether it is still open — what
-  the closed retention needs. A state read within the hour is kept."
-  [sys]
-  (doseq [{:keys [pull-request]} (by-pull-request sys)
-          :let [k (pull-request-key pull-request)
-                row (db/entity-map (db/db (volatile sys)) :review-pr/ident k)]
-          :when (and (get-in pull-request [:repository :name])
-                     (or (nil? row) (<= (+ (:review-pr/read-at row) (:pull-request-state-ttl-ms timing))
-                                        (now sys))))]
-    (let [answer (github/pull-request (:github sys) (assoc (:repository pull-request)
-                                                           :number (:number pull-request)))]
-      (settings/observe-budget! sys answer)
-      (when-let [pr (:pull-request answer)]
-        (db/put! (volatile sys) :review-pr/ident k
-                 {:review-pr/state {:state (:state pr) :closed-at (:closed-at pr)}
-                  :review-pr/read-at (now sys)})))))
+  "Reads, for every pull request reviewed, whether it is open, closed or
+  merged. A state read within the hour is kept unless `force?`; a merged pull
+  request is never read again."
+  ([sys] (refresh-pull-request-states! sys {}))
+  ([sys {:keys [force?]}]
+   (when (and (access/usable? sys :github) (access/budget-available? sys))
+     (let [changed (doall
+                    (for [{:keys [pull-request]} (by-pull-request sys)
+                          :let [k (pull-request-key pull-request)
+                                row (db/entity-map (db/db (volatile sys)) :review-pr/ident k)]
+                          :when (and (get-in pull-request [:repository :name])
+                                     (state-due? row force? (now sys)))
+                          :let [answer (github/pull-request (:github sys)
+                                                            (assoc (:repository pull-request)
+                                                                   :number (:number pull-request)))
+                                _ (settings/observe-budget! sys answer)
+                                pr (:pull-request answer)]
+                          :when pr
+                          :let [state {:state (:state pr) :closed-at (:closed-at pr)}]]
+                      (do (db/put! (volatile sys) :review-pr/ident k
+                                   {:review-pr/state state :review-pr/read-at (now sys)})
+                          (not= state (:review-pr/state row)))))]
+       (when (some true? changed)
+         (emit! sys {:type :review/pull-request-states-read}))))))
+
+(defn read-all!
+  "The results branches, then the states of the pull requests reviewed."
+  ([sys] (read-all! sys {}))
+  ([sys opts]
+   (let [outcome (results/read! sys)]
+     (refresh-pull-request-states! sys opts)
+     outcome)))
 
 (defn cleanup-candidates
   "The reviews a cleanup would remove, each with why: `:beyond-kept`,
