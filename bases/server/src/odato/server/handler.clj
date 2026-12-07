@@ -155,7 +155,7 @@
           (not-found sys "No such review. Its branch may not be read yet, or it was removed.")))
 
       [:post ["owldesk" "refresh"]]
-      (do (future (review/read-results! sys)) (done request "/owldesk"))
+      (do (future (review/read-now! sys)) (done request "/owldesk"))
 
       [:get ["owldesk" "cleanup"]]
       (do (review/refresh-pull-request-states! sys) (html (ui/cleanup-page sys)))

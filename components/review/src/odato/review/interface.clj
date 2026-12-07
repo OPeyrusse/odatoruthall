@@ -131,6 +131,20 @@
   [sys]
   (results/read! sys))
 
+(defn read-now!
+  "What the operator's \"read now\" asks, on this thread: the results
+  branches, then the states of the pull requests reviewed, even those read
+  within the hour."
+  [sys]
+  (core/read-all! sys {:force? true}))
+
+(defn pull-request-state
+  "What GitHub last said of a reviewed pull request: `{:state
+  :open|:closed|:merged :closed-at}`, or nil before it was read. Read with the
+  branches, at most once an hour, and never again once merged."
+  [sys pull-request]
+  (core/pull-request-state sys pull-request))
+
 ;; ----------------------------------------------------------------- findings
 
 (defn findings
@@ -161,7 +175,9 @@
   [sys]
   (core/writer-available? sys))
 
-(defn refresh-pull-request-states! [sys] (core/refresh-pull-request-states! sys))
+(defn refresh-pull-request-states!
+  ([sys] (core/refresh-pull-request-states! sys))
+  ([sys opts] (core/refresh-pull-request-states! sys opts)))
 
 (defn cleanup-candidates
   "`[{:review ... :reasons #{...}}]`, reasons among `:beyond-kept`,

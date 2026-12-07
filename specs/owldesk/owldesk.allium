@@ -83,7 +83,12 @@ surface Reviews {
         -- where it stands and what it found, in the headline the run wrote.
         -- The earlier runs are not listed here; they are chosen from the
         -- review page, which the line opens on the most recent run. A run
-        -- not in flight can be deleted from its line.
+        -- not in flight can be deleted from its line. Once GitHub has been
+        -- asked, the line also says whether its pull request is open, closed
+        -- or merged, so the operator knows what is left to clean up. That
+        -- state is read with the branches, at most once an hour per pull
+        -- request; reading the branches now reads it at once; a merged pull
+        -- request is never read again.
 
     @guarantee TuningsApart
         -- The tunings -- what the operator's remarks taught Owllie -- are
