@@ -227,7 +227,7 @@
            :class (str parts/faint " hover:underline")} (pr-label pull-request)]
       (case (:state (review/pull-request-state sys pull-request))
         :merged (parts/chip "merged" :violet)
-        :closed (parts/chip "closed" :neutral)
+        :closed (parts/chip "closed" :red)
         :open (parts/chip "open" :green)
         nil)
       (run-count (count reviews))]
@@ -656,7 +656,7 @@
   (list
    (case state
      :merged (parts/chip "merged" :violet)
-     :closed (parts/chip "closed" :neutral)
+     :closed (parts/chip "closed" :red)
      :open (parts/chip (if draft "open · draft" "open") (if draft :neutral :green))
      (parts/chip "not read yet" :neutral))
    (when (and (= :open state) (not draft))
