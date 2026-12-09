@@ -39,6 +39,9 @@
      :happened-at (:activity/happened-at row)
      :reference (:activity/reference row)
      :title (:activity/title row)
+     ;; The operator's own comments or reviews behind a comment or review
+     ;; line, oldest first; nil when they were never read.
+     :parts (:activity/parts row)
      :named-keys (set (:activity/named-keys row))
      :pending-keys pending
      :attributed-keys attributed

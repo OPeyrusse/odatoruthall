@@ -30,12 +30,13 @@
 
 (defn activity
   "One thing the operator did. It says what was done, never how long."
-  [{:keys [source happened-at reference title issue-keys]}]
-  {:source source
-   :happened-at happened-at
-   :reference reference
-   :title title
-   :issue-keys (set issue-keys)})
+  [{:keys [source happened-at reference title issue-keys parts]}]
+  (cond-> {:source source
+           :happened-at happened-at
+           :reference reference
+           :title title
+           :issue-keys (set issue-keys)}
+    parts (assoc :parts (vec parts))))
 
 (defn worklog
   "One worklog Jira holds — the operator's, unless an `:author` says otherwise.

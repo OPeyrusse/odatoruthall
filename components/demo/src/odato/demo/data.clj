@@ -149,9 +149,20 @@
           :reference "c0ffee02" :title "WID-88 drop the second render"
           :issue-keys #{"WID-88"}}]
         :github-comments
-        [{:source :github-comments :happened-at (at 14)
-          :reference "https://github.com/acme/gear/pull/81#issuecomment-1"
-          :title "GER-15 On naming the orphans" :issue-keys #{"GER-15"}}]
+        (let [pr "https://github.com/acme/gear/pull/81"
+              pr-2 "https://github.com/acme/gear/pull/84"]
+          [{:source :github-comments :happened-at (at 14)
+            :reference pr
+            :title "GER-15 Name the orphans in the day view" :issue-keys #{"GER-15"}
+            :parts [{:kind :comment :url (str pr "#issuecomment-1") :happened-at (at 13)
+                     :excerpt "Should an orphan keep its moment once it is attached?"}
+                    {:kind :review-comment :url (str pr "#discussion_r2") :happened-at (at 14)
+                     :excerpt "This reads the title twice."}]}
+           {:source :github-comments :happened-at (at 15)
+            :reference pr-2
+            :title "GER-15 Attach an orphan from the day view" :issue-keys #{"GER-15"}
+            :parts [{:kind :comment :url (str pr-2 "#issuecomment-3") :happened-at (at 15)
+                     :excerpt "Works for me once the key is trimmed."}]}])
         :github-pull-requests
         [{:source :github-pull-requests :happened-at (at 10)
           :reference "https://github.com/acme/widget/pull/412"
@@ -159,7 +170,17 @@
         :github-reviews
         [{:source :github-reviews :happened-at (at 16)
           :reference "https://github.com/acme/widget/pull/418"
-          :title "Reviewed: say which sources failed to refresh" :issue-keys #{}}]})}))
+          :title "Reviewed: say which sources failed to refresh" :issue-keys #{}
+          :parts [{:kind :review :url "https://github.com/acme/widget/pull/418#pullrequestreview-4"
+                   :happened-at (at 16) :verdict :changes-requested
+                   :excerpt "The failed sources need their reason too."}]}
+         {:source :github-reviews :happened-at (at 17)
+          :reference "https://github.com/acme/gear/pull/81"
+          :title "GER-15 Name the orphans in the day view" :issue-keys #{"GER-15"}
+          :parts [{:kind :review :url "https://github.com/acme/gear/pull/81#pullrequestreview-5"
+                   :happened-at (at 11) :verdict :commented}
+                  {:kind :review :url "https://github.com/acme/gear/pull/81#pullrequestreview-6"
+                   :happened-at (at 17) :verdict :approved :excerpt "LGTM"}]}]})}))
 
 (defn jira-script [now]
   (let [day (last (t/working-days-ending-at now 5))]

@@ -337,11 +337,133 @@
 
 ;; ------------------------------------------------------------------ one day
 
+;; A task's lines. A comment or review line is one pull request, and a task
+;; commonly has several: its comment lines read as one row, its review lines as
+;; another, each counting what the operator wrote and unfolding into the pull
+;; requests, then each comment or review, every one of them a link.
+
+(defn- page-url
+  "What a line was, when it is a page: a pull request, an issue, a comment."
+  [line]
+  (let [r (str (:reference line))]
+    (when (re-find #"^https?://" r) r)))
+
+(defn- title-text
+  "A line's title, as a link when what it was is a page."
+  [line class]
+  (if-let [url (page-url line)]
+    [:a {:href url :target "_blank" :rel "noreferrer"
+         :class (str class " hover:underline")}
+     (:title line)]
+    [:span {:class class} (:title line)]))
+
 (defn- line-row [now-ms line]
   [:li {:class "flex flex-wrap items-baseline gap-x-2 gap-y-0.5 py-1 text-sm"}
    [:span {:class parts/faint} (parts/humanise (:source line))]
-   [:span {:class "min-w-0 flex-1 truncate"} (:title line)]
+   (title-text line "min-w-0 flex-1 truncate")
    [:span {:class parts/faint} (parts/relative-time now-ms (:happened-at line))]])
+
+(def grouped-sources
+  "The sources whose lines read as one row per task, and what one part of
+  them is called."
+  {:github-comments ["comment" "comments"]
+   :github-reviews ["review" "reviews"]})
+
+(defn- counted [n [one many]]
+  (str n " " (if (= 1 n) one many)))
+
+(defn pull-request-label
+  "`acme/widget#412` for a pull request's or an issue's page, or nil."
+  [url]
+  (when-let [[_ owner name number]
+             (re-find #"/([^/]+)/([^/]+)/(?:pull|issues)/(\d+)" (str url))]
+    (str owner "/" name "#" number)))
+
+(defn line-group
+  "What one source's lines under a task add up to: the comments or reviews,
+  counted, on how many pull requests, and the latest moment. A line whose
+  parts were never read counts as a pull request and adds no part."
+  [lines]
+  {:part-count (reduce + 0 (map (comp count :parts) lines))
+   :pull-request-count (count lines)
+   :unread-count (count (remove :parts lines))
+   :happened-at (some->> (seq (keep :happened-at lines)) (apply max))})
+
+(def ^:private verdict-chips
+  {:approved ["approved" :green]
+   :changes-requested ["changes requested" :red]
+   :commented ["commented" :neutral]
+   :dismissed ["dismissed" :neutral]})
+
+(defn- part-row [part]
+  [:li {:class "flex min-w-0 items-baseline gap-2 py-0.5 text-xs"}
+   [:a {:href (:url part) :target "_blank" :rel "noreferrer"
+        :title (t/format-minute (:happened-at part))
+        :class "shrink-0 tabular-nums text-sky-700 hover:underline dark:text-sky-400"}
+    (some-> (t/format-minute (:happened-at part)) (subs 11 16))]
+   (case (:kind part)
+     :review (let [[text tone] (verdict-chips (:verdict part) ["review" :neutral])]
+               (parts/chip text tone))
+     :review-comment [:span {:class parts/faint} "on a line"]
+     nil)
+   [:span {:class "min-w-0 truncate text-slate-600 dark:text-slate-300"}
+    (or (:excerpt part) "")]])
+
+(defn- pull-request-block [line]
+  [:li {:class "py-1"}
+   [:div {:class "flex min-w-0 items-baseline gap-2 text-sm"}
+    (title-text line "min-w-0 truncate")
+    (when-let [label (pull-request-label (page-url line))]
+      [:span {:class (str parts/faint " shrink-0")} label])]
+   (if (:parts line)
+     [:ul {:class "ml-3 border-l border-slate-200 pl-3 dark:border-slate-800"}
+      (map part-row (:parts line))]
+     [:p {:class (str parts/faint " ml-3")}
+      "Not read yet: scan the day again to list them."])])
+
+(defn- open-signal
+  "The Datastar signal keeping a row unfolded while the day is patched in
+  place, one per task and source."
+  [entry source]
+  (str "open_" (str/replace (str (:id entry)) #"[^A-Za-z0-9]" "_") "_"
+       (str/replace (name source) "-" "_")))
+
+(def ^:private caret
+  [:span {:aria-hidden "true"
+          :class "inline-block text-xs text-slate-400 transition-transform group-open:rotate-90"}
+   "▸"])
+
+(defn- group-row [now-ms entry source lines]
+  (let [{:keys [part-count pull-request-count unread-count happened-at]} (line-group lines)
+        signal (open-signal entry source)]
+    [:li {:class "py-1 text-sm"}
+     [:details {:class "group"
+                :data-signals__ifmissing (str "{" signal ": false}")
+                :data-attr-open (str "$" signal)
+                :data-on-toggle (str "$" signal " = ctx.el.open")}
+      [:summary {:class (str "flex cursor-pointer list-none flex-wrap items-baseline "
+                             "gap-x-2 gap-y-0.5 [&::-webkit-details-marker]:hidden")}
+       caret
+       [:span {:class parts/faint} (parts/humanise source)]
+       [:span {:class "font-medium tabular-nums"}
+        (str (counted part-count (grouped-sources source))
+             (when (pos? unread-count) "+"))]
+       [:span {:class (str parts/muted " min-w-0 flex-1 truncate")}
+        (if (= 1 pull-request-count)
+          (str "on " (or (pull-request-label (page-url (first lines))) (:title (first lines))))
+          (str "on " pull-request-count " pull requests"))]
+       [:span {:class parts/faint} (parts/relative-time now-ms happened-at)]]
+      [:ul {:class "mt-1 ml-4 divide-y divide-slate-100 dark:divide-slate-800/60"}
+       (map pull-request-block (sort-by #(- (long (or (:happened-at %) 0))) lines))]]]))
+
+(defn- lines-list [now-ms entry lines]
+  (let [by-source (group-by :source lines)]
+    (concat
+     (map #(line-row now-ms %) (remove (comp grouped-sources :source) lines))
+     (for [source (keys grouped-sources)
+           :let [ls (by-source source)]
+           :when (seq ls)]
+       (group-row now-ms entry source ls)))))
 
 (def ^:private lines-class
   (str "mt-2 divide-y divide-slate-100 border-l-2 border-slate-200 pl-3 "
@@ -471,7 +593,7 @@
                            "Removes the row")}
          "Remove"])]]
      (when (seq lines)
-       [:ul {:class lines-class} (map #(line-row now-ms %) lines)])]))
+       [:ul {:class lines-class} (lines-list now-ms entry lines)])]))
 
 (def ^:private partial-notice
   (str "border-t border-slate-200 px-4 py-2 text-sm text-amber-700 "
@@ -482,7 +604,11 @@
    [:div {:class "min-w-0"}
     [:div {:class "flex items-center gap-2"}
      [:span {:class parts/faint} (parts/humanise (:source orphan))]
-     [:span {:class "truncate text-sm"} (:title orphan)]]
+     (title-text orphan "truncate text-sm")
+     (when (seq (:parts orphan))
+       [:span {:class (str parts/faint " shrink-0")}
+        (counted (count (:parts orphan))
+                 (grouped-sources (:source orphan) ["part" "parts"]))])]
     [:div {:class parts/faint}
      (list (parts/relative-time now-ms (:happened-at orphan))
            (when (seq (:named-keys orphan))

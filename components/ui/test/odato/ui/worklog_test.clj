@@ -63,3 +63,18 @@
       (is (= {:title "Jira holds this task's time under 2 worklogs; change them in Jira."}
              (sheet/editor-attributes day "A-1" {:editable? false :status :acknowledged
                                                  :jira-worklog-count 2}))))))
+
+(deftest comment-and-review-lines-add-up-under-a-task
+  (testing "the parts are counted across the pull requests, dated by the latest line"
+    (is (= {:part-count 3 :pull-request-count 2 :unread-count 0 :happened-at 20}
+           (sheet/line-group [{:happened-at 10 :parts [{:url "a"} {:url "b"}]}
+                              {:happened-at 20 :parts [{:url "c"}]}]))))
+  (testing "a line whose parts were never read counts as a pull request, adding no part"
+    (is (= {:part-count 1 :pull-request-count 2 :unread-count 1 :happened-at 20}
+           (sheet/line-group [{:happened-at 10 :parts [{:url "a"}]}
+                              {:happened-at 20}])))))
+
+(deftest a-pull-request-is-named-by-its-repository-and-number
+  (is (= "acme/widget#412" (sheet/pull-request-label "https://github.com/acme/widget/pull/412")))
+  (is (= "acme/widget#7" (sheet/pull-request-label "https://ghe.acme.com/acme/widget/issues/7")))
+  (is (nil? (sheet/pull-request-label "c0ffee01"))))

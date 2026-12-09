@@ -126,6 +126,29 @@
 
 ;; ------------------------------------------------------------ recording a line
 
+(defn- merged-parts
+  "The parts a line holds and the ones read now, each once, oldest first."
+  [held seen]
+  (->> (concat held seen)
+       (reduce (fn [by-url p] (if (contains? by-url (:url p)) by-url (assoc by-url (:url p) p)))
+               {})
+       vals
+       (sort-by #(or (:happened-at %) 0))
+       vec))
+
+(defn- parts-grown!
+  "ActivityPartsAdded. A line the day already carries takes the comments or
+  reviews written since it was recorded, and is dated by the latest; it loses
+  none, whatever the source says now."
+  [sys ident observation]
+  (let [held (core/activity sys ident)
+        parts (merged-parts (:parts held) (:parts observation))]
+    (when (not= (count parts) (count (:parts held)))
+      (db/put! (core/durable sys) :activity/ident ident
+               {:activity/parts parts
+                :activity/happened-at (max (long (or (:happened-at held) 0))
+                                           (long (:happened-at (peek parts))))}))))
+
 (defn- record-activity!
   "ActivityRecorded. An activity that did not happen on the day being scanned
   is not that day's work. An activity the day already carries is not recorded
@@ -135,20 +158,29 @@
   [sys day-starts-at observation]
   (let [ident (core/activity-ident day-starts-at (:source observation)
                                    (:reference observation))
-        known (db/lookup (db/db (core/durable sys)) :activity/ident ident)]
-    (when (and (t/falls-within-day? (:happened-at observation) day-starts-at)
-               (not known))
-      (db/transact! (core/durable sys)
-                    [{:activity/ident ident
-                      :activity/day [:work-day/starts-at day-starts-at]
-                      :activity/source (:source observation)
-                      :activity/happened-at (:happened-at observation)
-                      :activity/reference (:reference observation)
-                      :activity/title (:title observation)
-                      :activity/named-keys (vec (:issue-keys observation))}])
-      (doseq [issue-key (:issue-keys observation)]
-        (key-found! sys ident issue-key))
-      ident)))
+        known (db/lookup (db/db (core/durable sys)) :activity/ident ident)
+        on-the-day? (t/falls-within-day? (:happened-at observation) day-starts-at)]
+    (cond
+      (not on-the-day?) nil
+
+      known
+      (do (when (seq (:parts observation)) (parts-grown! sys ident observation))
+          nil)
+
+      :else
+      (do (db/transact! (core/durable sys)
+                        [(cond-> {:activity/ident ident
+                                  :activity/day [:work-day/starts-at day-starts-at]
+                                  :activity/source (:source observation)
+                                  :activity/happened-at (:happened-at observation)
+                                  :activity/reference (:reference observation)
+                                  :activity/title (:title observation)
+                                  :activity/named-keys (vec (:issue-keys observation))}
+                           (seq (:parts observation))
+                           (assoc :activity/parts (merged-parts [] (:parts observation))))])
+          (doseq [issue-key (:issue-keys observation)]
+            (key-found! sys ident issue-key))
+          ident))))
 
 ;; ------------------------------------------------------------- one source's turn
 
