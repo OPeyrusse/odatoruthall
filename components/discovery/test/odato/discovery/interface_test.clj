@@ -140,6 +140,34 @@
       (is (empty? (discovery/orphans-on sys today))
           "and the orphan they attached stays attached"))))
 
+(defn- comment-part [n at]
+  {:kind :comment :url (str "https://github.com/acme/widget/pull/7#issuecomment-" n)
+   :happened-at at :excerpt (str "comment " n)})
+
+(defn- commented [& parts]
+  {:activities
+   {:github-comments
+    [(fix/activity {:source :github-comments :happened-at (:happened-at (last parts))
+                    :reference "https://github.com/acme/widget/pull/7"
+                    :title "ABC-1 Ship it" :issue-keys #{"ABC-1"}
+                    :parts parts})]}})
+
+(deftest a-comment-line-keeps-each-comment-and-takes-the-new-ones
+  (let [sys (installation :github (commented (comment-part 1 morning)))]
+    (discovery/scan! sys today)
+    (let [[line] (filter #(= :github-comments (:source %)) (discovery/activities-on sys today))]
+      (is (= ["comment 1"] (map :excerpt (:parts line)))))
+    (testing "scanned again later, the line takes the comments written since, and stays one line"
+      (let [sys (assoc sys :github (github/mock-client
+                                    (github-script (commented (comment-part 2 (+ morning (t/hours 4)))))))]
+        (discovery/scan! sys today)
+        (let [lines (filter #(= :github-comments (:source %)) (discovery/activities-on sys today))]
+          (is (= 1 (count lines)))
+          (is (= ["comment 1" "comment 2"] (map :excerpt (:parts (first lines))))
+              "the earlier comment is kept, whatever the source says now")
+          (is (= (+ morning (t/hours 4)) (:happened-at (first lines)))
+              "and the line is dated by the latest"))))))
+
 (deftest a-source-that-failed-takes-nothing-with-it
   (let [sys (installation :github {:failures {:github-pull-requests :service-error}})]
     (discovery/scan! sys today)

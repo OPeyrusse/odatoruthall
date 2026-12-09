@@ -222,6 +222,12 @@ surface DaySheet {
                 line.reference
                 line.title
                 line.named_keys
+                for part in line.parts:
+                    part.kind
+                    part.url
+                    part.happened_at
+                    part.verdict
+                    part.excerpt
         running.count
         for scan in running:
             scan.started_at
@@ -238,6 +244,12 @@ surface DaySheet {
             orphan.reference
             orphan.title
             orphan.named_keys
+            for part in orphan.parts:
+                part.kind
+                part.url
+                part.happened_at
+                part.verdict
+                part.excerpt
 
     provides:
         OperatorNamesTask(day, items/WorkItem.key)
@@ -254,6 +266,16 @@ surface DaySheet {
     -- the way to the scan in flight and stays.
     related:
         discovery/DayScanStatus
+
+    @guarantee CommentsAndReviewsReadByPullRequest
+        -- Under a task, its comment lines read as one row and its review
+        -- lines as another, each saying how many comments or reviews the
+        -- operator wrote, on how many pull requests. The row unfolds into
+        -- each pull request, linked, and under it each comment or review,
+        -- linked, with its moment and what it says -- a review, its verdict.
+        -- A line whose parts were never read counts as one pull request and
+        -- no comment the row can name. Every other line reads on its own,
+        -- linked when what it was is a page.
 
     @guarantee AScanInFlightShows
         -- While the day is being scanned, the day says so -- how far the

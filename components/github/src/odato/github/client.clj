@@ -285,7 +285,8 @@ query($q: String!, $login: String!, $cursor: String) {
   {:source source
    ;; A comment or a review is dated by when the thread last moved, which is
    ;; the best the search API offers; the day it is filed under is the day
-   ;; being scanned, and the collector drops anything outside it.
+   ;; being scanned, and the collector drops anything outside it. The parts,
+   ;; when they are read, date it better.
    :happened-at (or (t/parse-instant (if (= source :github-pull-requests)
                                        (:created_at item)
                                        (:updated_at item)))
@@ -294,7 +295,131 @@ query($q: String!, $login: String!, $cursor: String) {
    :title (:title item)
    :issue-keys (issue-keys (:title item))})
 
-(defn- activity [c {:keys [source day-starts-at cursor] :as request}]
+;; The search API says on which pull requests the operator commented or
+;; reviewed, never which comments or reviews: each one found is read for the
+;; operator's own, written on the day, so the line can link to each of them.
+
+(def ^:private part-pages
+  "Comments and reviews are read 100 at a time, and no further than this."
+  3)
+
+(defn- thread-of
+  "`{:owner :name :number}` from a pull request's or an issue's page."
+  [html-url]
+  (when-let [[_ owner name number]
+             (re-find #"/([^/]+)/([^/]+)/(?:pull|issues)/(\d+)/?$" (str html-url))]
+    {:owner owner :name name :number number}))
+
+(defn- excerpt
+  "The first line of a body that says something, cut short."
+  [body]
+  (when-let [line (->> (str/split-lines (str body))
+                       (map str/trim)
+                       (remove str/blank?)
+                       first)]
+    (if (> (count line) 120) (str (subs line 0 119) "…") line)))
+
+(def ^:private review-verdicts
+  {"APPROVED" :approved "CHANGES_REQUESTED" :changes-requested
+   "COMMENTED" :commented "DISMISSED" :dismissed})
+
+(defn- by-login? [login item]
+  (= (str/lower-case (str login))
+     (str/lower-case (str (get-in item [:user :login])))))
+
+(defn- listing
+  "Every item of a listing, up to `part-pages` pages, or the retry or failure
+  that stopped it."
+  [c path query]
+  (loop [page 1 items [] budget nil]
+    (let [response (http/request (:api c) {:method :get :path path
+                                           :query (assoc query :per_page 100 :page page)})
+          budget (or (rest-budget response) budget)]
+      (cond
+        (exhausted? response budget) {:retry true :budget budget}
+        (not (http/ok? response)) {:failure (failure-of response) :budget budget}
+        :else
+        (let [body (:body response)
+              items (into items (when (sequential? body) body))]
+          (if (and (http/link-cursor response) (< page part-pages))
+            (recur (inc page) items budget)
+            {:items items :budget budget}))))))
+
+(defn- part-listings
+  "What to read for a line's parts, each with how its items become parts."
+  [source item day-starts-at]
+  (let [thread (thread-of (:html_url item))
+        repo (str "/repos/" (:owner thread) "/" (:name thread))
+        since {:since (t/format-instant day-starts-at)}
+        ->comment (fn [kind]
+                    (fn [c] {:kind kind
+                             :url (:html_url c)
+                             :happened-at (t/parse-instant (:created_at c))
+                             :excerpt (excerpt (:body c))}))]
+    (when thread
+      (case source
+        :github-comments
+        (cond-> [[(str repo "/issues/" (:number thread) "/comments") since
+                  (->comment :comment)]]
+          ;; An issue has no line comments; a pull request has both.
+          (:pull_request item)
+          (conj [(str repo "/pulls/" (:number thread) "/comments") since
+                 (->comment :review-comment)]))
+        :github-reviews
+        [[(str repo "/pulls/" (:number thread) "/reviews") {}
+          (fn [r] (when-let [verdict (review-verdicts (:state r))]
+                    {:kind :review
+                     :url (:html_url r)
+                     :happened-at (t/parse-instant (:submitted_at r))
+                     :verdict verdict
+                     :excerpt (excerpt (:body r))}))]]
+        nil))))
+
+(defn- parts
+  "The operator's own comments or reviews behind one line, written on the
+  day, oldest first: `{:parts [...]}`, `{:retry true}`, or `{:unread true}`
+  when GitHub would not list them."
+  [c login source item day-starts-at]
+  (if-let [listings (part-listings source item day-starts-at)]
+    (loop [[[path query ->part] & more] listings found [] budget nil]
+      (if-not path
+        {:parts (vec (sort-by :happened-at found)) :budget budget}
+        (let [answer (listing c path query)]
+          (cond
+            (:retry answer) answer
+            (:failure answer) {:unread true :budget (:budget answer)}
+            :else
+            (recur more
+                   (into found
+                         (comp (filter #(by-login? login %))
+                               (keep ->part)
+                               (filter #(and (:happened-at %)
+                                             (t/falls-within-day? (:happened-at %)
+                                                                  day-starts-at))))
+                         (:items answer))
+                   (:budget answer))))))
+    {:unread true}))
+
+(defn- with-parts
+  "A comment or review line with the operator's comments or reviews in it,
+  dated by the latest. A line whose parts were read and hold none written on
+  the day is not that day's work: the pull request moved, the operator did
+  not. A line whose parts could not be read stays as the search saw it."
+  [c login source item day-starts-at]
+  (let [activity (->issue-activity source item day-starts-at)]
+    (if-not (#{:github-comments :github-reviews} source)
+      {:activity activity}
+      (let [answer (parts c login source item day-starts-at)]
+        (cond
+          (:retry answer) answer
+          (:unread answer) {:activity activity :budget (:budget answer)}
+          (empty? (:parts answer)) {:budget (:budget answer)}
+          :else {:activity (assoc activity
+                                  :parts (:parts answer)
+                                  :happened-at (:happened-at (peek (:parts answer))))
+                 :budget (:budget answer)})))))
+
+(defn- activity [c {:keys [source day-starts-at cursor login] :as request}]
   (let [{:keys [path query]} (activity-request request)
         page (if cursor (parse-long cursor) 1)
         response (http/request (:api c) {:method :get :path path
@@ -303,15 +428,22 @@ query($q: String!, $login: String!, $cursor: String) {
     (cond
       (exhausted? response budget) {:retry true :budget budget}
       (not (http/ok? response)) {:failure (failure-of response) :budget budget}
+      (= source :github-commits)
+      {:activities (mapv ->commit-activity (get-in response [:body :items]))
+       :next-cursor (http/link-cursor response)
+       :budget budget}
       :else
-      (let [items (get-in response [:body :items])]
-        {:activities (mapv (fn [item]
-                             (if (= source :github-commits)
-                               (->commit-activity item)
-                               (->issue-activity source item day-starts-at)))
-                           items)
-         :next-cursor (http/link-cursor response)
-         :budget budget}))))
+      ;; A page whose parts ran out of budget is asked for again, whole, once
+      ;; the budget is back: recording a line twice changes nothing.
+      (loop [[item & more] (get-in response [:body :items]) found [] budget budget]
+        (if-not item
+          {:activities found :next-cursor (http/link-cursor response) :budget budget}
+          (let [answer (with-parts c login source item day-starts-at)
+                budget (or (:budget answer) budget)]
+            (if (:retry answer)
+              {:retry true :budget budget}
+              (recur more (cond-> found (:activity answer) (conj (:activity answer)))
+                     budget))))))))
 
 ;; ------------------------------------------------------------ repositories
 

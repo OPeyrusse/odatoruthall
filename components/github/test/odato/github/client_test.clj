@@ -16,17 +16,25 @@
 (def today (t/parse-day "2026-09-15"))
 
 (defn- serving
-  "Runs `f` with a client against a local GitHub answering `body` to every
-  request."
-  [body f]
-  (let [server (HttpServer/create (InetSocketAddress. "127.0.0.1" 0) 0)]
+  "Runs `f` with a client against a local GitHub. `answer` is what every
+  search answers, or a function of the request's path and query to the status
+  and body of any request (nil, a 404). Outside a search, a plain `answer`
+  leaves every other request a 404."
+  [answer f]
+  (let [route (if (fn? answer)
+                answer
+                (fn [path _] (when (str/starts-with? path "/search/") [200 answer])))
+        server (HttpServer/create (InetSocketAddress. "127.0.0.1" 0) 0)]
     (.createContext server "/"
                     (reify HttpHandler
                       (handle [_ exchange]
-                        (let [bytes (.getBytes (json/write-str body) "UTF-8")]
+                        (let [uri (.getRequestURI exchange)
+                              [status body] (or (route (.getPath uri) (str (.getQuery uri)))
+                                                [404 {:message "Not Found"}])
+                              bytes (.getBytes (json/write-str body) "UTF-8")]
                           (.add (.getResponseHeaders exchange)
                                 "content-type" "application/json")
-                          (.sendResponseHeaders exchange 200 (count bytes))
+                          (.sendResponseHeaders exchange status (count bytes))
                           (doto (.getResponseBody exchange) (.write bytes) (.close))))))
     (.start server)
     (try
@@ -67,6 +75,86 @@
                      :updated_at "2026-09-15T10:00:00Z"}]}
            (fn [client]
              (is (= [#{}] (keys-of client :github-reviews))))))
+
+(def ^:private commented-pull-request
+  {:title "WID-88 Cache the snapshot between renders"
+   :html_url "https://github.com/acme/widget/pull/412"
+   :pull_request {:url "https://api.github.com/repos/acme/widget/pulls/412"}
+   :updated_at "2026-09-15T18:00:00Z"})
+
+(defn- activities-of [client source]
+  (:activities (github/fetch-activity client {:source source :day-starts-at today
+                                              :login "ada"})))
+
+(deftest a-comment-line-links-to-each-comment-the-operator-wrote-on-the-day
+  (let [asked (atom nil)]
+    (serving (fn [path query]
+               (case path
+                 "/search/issues" [200 {:items [commented-pull-request]}]
+                 "/repos/acme/widget/issues/412/comments"
+                 (do (reset! asked query)
+                     [200 [{:user {:login "Ada"} :created_at "2026-09-15T09:00:00Z"
+                            :html_url "https://github.com/acme/widget/pull/412#issuecomment-1"
+                            :body "\n  Why not cache it once?\nSecond line"}
+                           {:user {:login "bob"} :created_at "2026-09-15T10:00:00Z"
+                            :html_url "https://github.com/acme/widget/pull/412#issuecomment-2"
+                            :body "Someone else's"}
+                           {:user {:login "ada"} :created_at "2026-09-14T10:00:00Z"
+                            :html_url "https://github.com/acme/widget/pull/412#issuecomment-0"
+                            :body "Yesterday's, edited today"}]])
+                 "/repos/acme/widget/pulls/412/comments"
+                 [200 [{:user {:login "ada"} :created_at "2026-09-15T11:30:00Z"
+                        :html_url "https://github.com/acme/widget/pull/412#discussion_r3"
+                        :body "nit"}]]
+                 nil))
+             (fn [client]
+               (let [[line :as lines] (activities-of client :github-comments)]
+                 (is (= 1 (count lines)))
+                 (is (= [{:kind :comment :excerpt "Why not cache it once?"
+                          :url "https://github.com/acme/widget/pull/412#issuecomment-1"
+                          :happened-at (t/parse-instant "2026-09-15T09:00:00Z")}
+                         {:kind :review-comment :excerpt "nit"
+                          :url "https://github.com/acme/widget/pull/412#discussion_r3"
+                          :happened-at (t/parse-instant "2026-09-15T11:30:00Z")}]
+                        (:parts line))
+                     "the operator's own, written on the day, oldest first")
+                 (is (= (t/parse-instant "2026-09-15T11:30:00Z") (:happened-at line))
+                     "dated by the latest of them, not by the thread")
+                 (is (str/includes? @asked "since=2026-09-15T00:00:00Z")
+                     "the comments edited since the day opened, not every one"))))))
+
+(deftest a-review-line-links-to-each-review-the-operator-submitted-on-the-day
+  (serving (fn [path _]
+             (case path
+               "/search/issues" [200 {:items [commented-pull-request]}]
+               "/repos/acme/widget/pulls/412/reviews"
+               [200 [{:user {:login "ada"} :state "CHANGES_REQUESTED"
+                      :submitted_at "2026-09-15T08:00:00Z" :body ""
+                      :html_url "https://github.com/acme/widget/pull/412#pullrequestreview-1"}
+                     {:user {:login "ada"} :state "PENDING" :body ""
+                      :html_url "https://github.com/acme/widget/pull/412#pullrequestreview-2"}
+                     {:user {:login "ada"} :state "APPROVED"
+                      :submitted_at "2026-09-15T16:00:00Z" :body "LGTM"
+                      :html_url "https://github.com/acme/widget/pull/412#pullrequestreview-3"}]]
+               nil))
+           (fn [client]
+             (let [[line] (activities-of client :github-reviews)]
+               (is (= [[:changes-requested nil] [:approved "LGTM"]]
+                      (map (juxt :verdict :excerpt) (:parts line)))
+                   "a pending review is not one the operator submitted")))))
+
+(deftest a-pull-request-the-operator-did-not-touch-on-the-day-is-not-a-line
+  (serving (fn [path _]
+             (case path
+               "/search/issues" [200 {:items [commented-pull-request]}]
+               "/repos/acme/widget/issues/412/comments"
+               [200 [{:user {:login "bob"} :created_at "2026-09-15T09:00:00Z"
+                      :html_url "https://github.com/acme/widget/pull/412#issuecomment-2"
+                      :body "Someone else moved the thread"}]]
+               "/repos/acme/widget/pulls/412/comments" [200 []]
+               nil))
+           (fn [client]
+             (is (empty? (activities-of client :github-comments))))))
 
 (defn- searched
   "The search query the client sends for one page of `kind`."

@@ -34,6 +34,15 @@
 -- under the task they name. The time is put on the task, once; the activities
 -- are what the operator reads to decide how much.
 --
+-- A comment or review line is one pull request: GitHub's search says on which
+-- pull requests the operator commented or reviewed, not which comments or
+-- reviews. So each one found is read for the operator's own, written on the
+-- day -- the comments, the line comments, the reviews submitted -- and the
+-- line carries them as its parts, each with its link, so the operator can go
+-- back to what they wrote. A pull request on which the operator wrote nothing
+-- that day only moved because somebody else did: it is not a line. One whose
+-- parts GitHub would not list stays a line, as the search saw it.
+--
 -- An activity naming no issue, or naming one Jira does not know, is kept all
 -- the same, with its title: it is an orphan, and the operator can attach it to
 -- a task themselves.
@@ -72,6 +81,14 @@ enum ActivitySource {
     | jira_issues_closed        -- issues the operator closed
 }
 
+enum PartKind {
+    comment                     -- a comment on the pull request's conversation
+    | review_comment            -- a comment on a line of its changes
+    | review                    -- a review the operator submitted
+}
+
+enum ReviewVerdict { approved | changes_requested | commented | dismissed }
+
 enum SourceOutcome { queued | scanning | succeeded | failed }
 
 enum ScanRefusal {
@@ -86,6 +103,16 @@ enum ScanRefusal {
 -- Value Types
 ------------------------------------------------------------
 
+value ActivityPart {
+    -- One comment or review behind a comment or review line: the operator's
+    -- own, written on the day.
+    kind: PartKind
+    url: String                 -- where it is on GitHub; what makes it one
+    happened_at: Timestamp
+    verdict: ReviewVerdict?     -- a review's, and only a review's
+    excerpt: String?            -- the first line of what it says, cut short
+}
+
 value ActivityObservation {
     -- One thing the operator did, as a source reported it. It says what was
     -- done, never how long.
@@ -95,6 +122,9 @@ value ActivityObservation {
                                 -- the issue
     title: String
     issue_keys: Set<String>     -- the Jira issues this activity names
+    parts: List<ActivityPart>?  -- a comment or review line's comments or
+                                -- reviews, oldest first; null for every other
+                                -- source, and when GitHub would not list them
 }
 
 ------------------------------------------------------------
@@ -222,6 +252,8 @@ entity DiscoveredActivity {
     reference: String               -- what it was: the pull request, the
                                     -- comment, the issue
     title: String
+    parts: List<ActivityPart>?      -- what the line is made of, oldest first;
+                                    -- null when never read
 
     named_keys: Set<String>         -- the keys the activity itself carries
     pending_keys: Set<String>       -- keys asked of Jira, not answered yet
@@ -373,6 +405,7 @@ rule ActivityRecorded {
             happened_at: observation.happened_at,
             reference: observation.reference,
             title: observation.title,
+            parts: observation.parts,
             named_keys: observation.issue_keys,
             pending_keys: {},
             attributed_keys: {})
@@ -385,6 +418,27 @@ rule ActivityRecorded {
         -- the day already carries is not recorded again: scanning a day twice
         -- leaves it with one line per thing done, and leaves an orphan the
         -- operator has since attached attached.
+}
+
+rule ActivityPartsAdded {
+    when: ActivityObserved(task, observation)
+    let already = DiscoveredActivity{
+        day: task.scan.day,
+        source: observation.source,
+        reference: observation.reference}
+    let added = parts_not_in(observation.parts, already.parts)
+    requires: falls_within_day(observation.happened_at, task.scan.day.starts_at)
+    requires: exists already
+    requires: added.count > 0
+    ensures:
+        already.parts = by_moment(already.parts + added)
+        already.happened_at = max(already.happened_at, latest(added).happened_at)
+
+    @guidance
+        -- The day keeps one line per pull request commented on, and the line
+        -- takes the comments or reviews written since it was recorded. A part
+        -- is the same part when it has the same link. A line loses none of
+        -- its parts, whatever the source says now: a scan only ever adds.
 }
 
 ------------------------------------------------------------
