@@ -44,7 +44,6 @@
 
 (defn authored-by? [view login] (core/authored-by? view login))
 (defn assigned-to? [view login] (core/assigned-to? view login))
-(defn review-requested-from? [view login] (core/review-requested-from? view login))
 (defn addressed-for? [view login] (core/addressed-for? view login))
 (defn involves? [view login] (core/involves? view login))
 (defn drafted-by? [view login] (core/drafted-by? view login))

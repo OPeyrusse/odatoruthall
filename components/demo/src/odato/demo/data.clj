@@ -68,7 +68,15 @@
                      {:title "WID-95 Sketch the Turso persistence seam"
                       :author "ada" :is-draft true
                       :opened-at (- now (t/hours 20)) :updated-at (- now (t/hours 6))
-                      :commits (commits 1 :pending (- now (t/hours 6)))})]
+                      :commits (commits 1 :pending (- now (t/hours 6)))})
+        ;; Someone else's, waiting on the operator's review.
+        (observation "acme" "widget" 418
+                     {:title "WID-90 Say which sources failed to refresh"
+                      :author "linus" :requested-reviewers #{"ada"}
+                      :assignees #{"linus"}
+                      :opened-at (- now (t/days 3)) :updated-at (- now (t/hours 5))
+                      :comment-count 1
+                      :commits (commits 2 :success (- now (t/hours 5)))})]
        "acme/gear"
        [;; Difficult: plenty of commits, and approved.
         (observation "acme" "gear" 77
@@ -86,15 +94,6 @@
                      :opened-at (- now (t/days 4)) :updated-at (- now (t/hours 12))
                      :comment-count 3
                      :commits (commits 5 :pending (- now (t/hours 12)))})]
-
-      :review-requests
-      [(observation "acme" "widget" 418
-                    {:title "WID-90 Say which sources failed to refresh"
-                     :author "linus" :requested-reviewers #{"ada"}
-                     :assignees #{"linus"}
-                     :opened-at (- now (t/days 3)) :updated-at (- now (t/hours 5))
-                     :comment-count 1
-                     :commits (commits 2 :success (- now (t/hours 5)))})]
 
       :recently-merged
       [(observation "acme" "widget" 407

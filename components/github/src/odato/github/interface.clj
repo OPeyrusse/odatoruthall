@@ -33,7 +33,7 @@
 (defn fetch-pull-requests
   "One page of one collection source.
 
-  Takes `{:kind :repository-pull-requests|:mentions|:review-requests|:recently-merged
+  Takes `{:kind :repository-pull-requests|:mentions|:recently-merged
            :repository {:owner ... :name ...}   ; repository sources only
            :cursor <string|nil>
            :login <the operator>
@@ -157,8 +157,8 @@
   (mock/calls c))
 
 (def sources
-  "The four sources that feed the snapshot."
-  [:repository-pull-requests :mentions :review-requests :recently-merged])
+  "The three sources that feed the snapshot."
+  [:repository-pull-requests :mentions :recently-merged])
 
 (def activity-sources
   "What the operator did on GitHub, as a day scan reads it."

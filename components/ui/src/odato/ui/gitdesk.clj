@@ -117,27 +117,23 @@
 
 (defn- my-work
   "The operator's own business: what they wrote, which of it is handed back to
-  them, what waits for them, what others handed to them, and what has come
-  back to them."
+  them, what others handed to them, and what has come back to them."
   [operator pull-requests]
   (let [open (filterv :open? pull-requests)
         own? #(prs/authored-by? % operator)
         assigned (filterv #(prs/assigned-to? % operator) open)]
     {:authored (filterv own? open)
      :to-continue (filterv own? assigned)
-     :to-review (filterv #(prs/review-requested-from? % operator) open)
      :assigned (filterv (complement own?) assigned)
      :addressed (filterv #(prs/addressed-for? % operator) open)}))
 
 (def my-work-groups
-  "The five groups of the operator's own business, in the order the dashboard
+  "The four groups of the operator's own business, in the order the dashboard
   shows them. The slug names the page dedicated to each one."
   [{:group :authored :slug "authored" :label "authored" :title "Authored"
     :empty "Nothing you wrote is in flight."}
    {:group :to-continue :slug "to-continue" :label "to continue" :title "To continue"
     :empty "None of your pull requests is assigned to you."}
-   {:group :to-review :slug "to-review" :label "to review" :title "To review"
-    :empty "Nobody is waiting on your review."}
    {:group :assigned :slug "assigned" :label "assigned" :title "Assigned"
     :empty "Nothing is assigned to you."}
    {:group :addressed :slug "addressed" :label "addressed" :title "Addressed"
@@ -277,13 +273,13 @@
        "dark:text-slate-100 dark:group-hover:text-sky-400"))
 
 (defn- my-work-summary
-  "The five counts of the operator's own business. Each one leads to the page
+  "The four counts of the operator's own business. Each one leads to the page
   that lists its pull requests."
   [mine]
   [:section {:class parts/card :id "my-work"}
    [:div {:class "flex flex-col gap-2 px-4 pt-4 pb-3"}
     [:h2 {:class page-title} "My work"]
-    [:div {:class "grid grid-cols-2 gap-2 sm:grid-cols-5"}
+    [:div {:class "grid grid-cols-2 gap-2 sm:grid-cols-4"}
      (for [{:keys [group label] :as g} my-work-groups]
        [:a {:href (my-work-href g) :class summary-item
             :title (str "The pull requests " label)}

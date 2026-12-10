@@ -43,11 +43,10 @@
                     (mapv db/retract-entity
                           (concat (map :db/id stale-entries) stale-eids))))
     ;; The sources take their turn in the order they are queued: the tracked
-    ;; repositories first, then the three that are about the operator.
+    ;; repositories first, then the two that are about the operator.
     (let [queued (concat (for [r (sort-by config/repository-key tracked)]
                            {:kind :repository-pull-requests :repository r})
-                         [{:kind :mentions} {:kind :review-requests}
-                          {:kind :recently-merged}])]
+                         [{:kind :mentions} {:kind :recently-merged}])]
       (doseq [[order {:keys [kind repository]}] (map-indexed vector queued)]
         (let [ident (core/source-ident kind repository)]
           (db/put! (core/conn sys) :source/ident ident

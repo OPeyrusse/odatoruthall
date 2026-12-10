@@ -127,8 +127,6 @@
 
 (defn authored-by? [view login] (= login (get-in view [:facts :author])))
 (defn assigned-to? [view login] (contains? (get-in view [:facts :assignees]) login))
-(defn review-requested-from? [view login]
-  (contains? (get-in view [:facts :requested-reviewers]) login))
 (defn addressed-for? [view login] (contains? (:awaiting-rereview view) login))
 (defn involves? [view login]
   (or (authored-by? view login) (assigned-to? view login)))

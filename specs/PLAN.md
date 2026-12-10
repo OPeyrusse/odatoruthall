@@ -46,9 +46,9 @@ dependency order — producers before consumers.
 | `specs/shared/config.allium` | `Configuration` entity (tracked repositories, tracked members, refresh cadence, thresholds, display preferences), validation rules, persistence guarantee across restarts, the settings surface | `access` |
 | `specs/shared/shell.allium` | The single entry surface both applications hang off: navigation between the two dashboards, connection badges, `related` edges | `config`, `access`, both app surfaces |
 | `specs/gitdesk/pull-request.allium` | `PullRequest` entity and variants — author, assignees, reviews, commits, check rollup, labels, draft, mergeable, auto-merge, comment count — plus every derived classification | `config` |
-| `specs/gitdesk/collection.allium` | The refresh cycle: the fetch queue, per-source collection (repository PRs, mentions, review requests, recently merged), cursor pagination, per-source success/failure, snapshot freshness, scheduled refresh, rate-limit back-off | `access`, `config`, `pull-request` |
+| `specs/gitdesk/collection.allium` | The refresh cycle: the fetch queue, per-source collection (repository PRs, mentions, recently merged), cursor pagination, per-source success/failure, snapshot freshness, scheduled refresh, rate-limit back-off | `access`, `config`, `pull-request` |
 | `specs/gitdesk/reassignment.allium` | The minute's pass, inside the collection window, taking the operator off the open pull requests they ruled on and handing them back to their author; the search, the verdict, the writes and their order; the latest reassignments listed in settings | `access`, `config` |
-| `specs/gitdesk/dashboard.allium` | Surfaces and counts: *My work* (authored / to review / assigned / addressed), *Aging* (open longer than the threshold), *Team work* per tracked member, the list views with their ordering and the draft toggle | `pull-request`, `collection` |
+| `specs/gitdesk/dashboard.allium` | Surfaces and counts: *My work* (authored / to continue / assigned / addressed), *Aging* (open longer than the threshold), *Team work* per tracked member, the list views with their ordering and the draft toggle | `pull-request`, `collection` |
 | `specs/worklog/work-item.allium` | `WorkItem` entity (a Jira issue the operator logs against), the lookup of a key and its failures | `access` |
 | `specs/worklog/worklog.allium` | `WorkDay` and `WorklogEntry` — the day, the tasks on it, the time as typed, the entry lifecycle, submission to the Jira worklog API and its failure modes | `access`, `work-item` |
 | `specs/worklog/discovery.allium` | The day scan: the GitHub and Jira sources, the queue, attribution of an activity to an issue key, quota waits, what a scan may and may not touch | `access`, `work-item`, `worklog` |
@@ -85,9 +85,8 @@ threshold reclassifies what is on screen without fetching anything.
 There is exactly **one snapshot**, owned by the server and shared by every
 view of it:
 
-- Four sources — open PRs per tracked repository, PRs mentioning the operator,
-  PRs with a review requested from the operator, PRs merged within a recent
-  window. The last three are searches held to the tracked repositories:
+- Three sources — open PRs per tracked repository, PRs mentioning the operator,
+  PRs merged within a recent window. The last two are searches held to the tracked repositories:
   nothing from any other repository is ever collected.
 - Sources are fetched through a queue, one at a time, each paginating to
   exhaustion before the next starts.

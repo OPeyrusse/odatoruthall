@@ -19,7 +19,7 @@
    {:repository-pull-requests
     {"acme/widget" [(fix/observation {:number 1 :author "ada" :title "Ship it"
                                       :updated-at now})]}
-    :mentions [] :review-requests [] :recently-merged []}
+    :mentions [] :recently-merged []}
    :activities
    {:github-commits [(fix/activity {:source :github-commits
                                     :happened-at (+ (t/parse-day today) (t/hours 9))
@@ -95,9 +95,10 @@
       (is (str/includes? (:body response) "Ship it"))
       (is (str/includes? (:body response) "/sse/gitdesk/my/authored")))
     (testing "a group with nothing in it says so"
-      (is (str/includes? (:body (GET sys "/gitdesk/my/to-review"))
-                         "Nobody is waiting on your review.")))
-    (is (= 404 (:status (GET sys "/gitdesk/my/starred"))))))
+      (is (str/includes? (:body (GET sys "/gitdesk/my/to-continue"))
+                         "None of your pull requests is assigned to you.")))
+    (is (= 404 (:status (GET sys "/gitdesk/my/starred"))))
+    (is (= 404 (:status (GET sys "/gitdesk/my/to-review"))) "that page is gone")))
 
 (deftest the-aging-count-has-its-page
   (let [sys (testing*/configured!

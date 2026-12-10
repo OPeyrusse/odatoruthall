@@ -135,7 +135,6 @@ entity PullRequest {
 
     authored_by(login): facts.author = login
     assigned_to(login): login in facts.assignees
-    review_requested_from(login): login in facts.requested_reviewers
     addressed_for(login): login in awaiting_rereview
     involves(login): login in participants
 

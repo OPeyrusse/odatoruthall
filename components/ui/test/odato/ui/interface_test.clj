@@ -26,7 +26,7 @@
                 (fix/observation {:number 2 :author "ada" :title "A sketch"
                                   :is-draft true :updated-at now
                                   :opened-at (- now (t/days 20))})]}
-              :mentions [] :review-requests [] :recently-merged []}}
+              :mentions [] :recently-merged []}}
     :jira {:login "ada"
            :issues {"ABC-1" {:summary "Ship it" :status "In Progress"
                              :url "https://jira/ABC-1" :is-closed false}
@@ -106,7 +106,7 @@
                                             :assignees #{"ada"} :updated-at now})
                           (fix/observation {:number 2 :author "grace" :title "Grace's, for me"
                                             :assignees #{"ada"} :updated-at now})]}
-                        :mentions [] :review-requests [] :recently-merged []}}})
+                        :mentions [] :recently-merged []}}})
         listed (fn [slug] (ui/my-work-fragment sys (ui/my-work-group slug)))]
     (collector/collect! sys :manual)
     (testing "the operator's own pull request is theirs to continue"
@@ -116,7 +116,7 @@
       (is (re-find #"Grace(&apos;|&#39;|')s, for me" (listed "assigned")))
       (is (not (str/includes? (listed "assigned") "Mine, back to me"))))
     (testing "the dashboard puts the new count after authored"
-      (is (re-find #"my/authored.*my/to-continue.*my/to-review.*my/assigned"
+      (is (re-find #"my/authored.*my/to-continue.*my/assigned.*my/addressed"
                    (ui/gitdesk-fragment sys))))))
 
 (deftest the-aging-count-leads-to-the-page-listing-what-it-counts
@@ -149,9 +149,9 @@
                          [(fix/observation {:number 1 :author "grace" :title "Tracked and old"
                                             :updated-at now :opened-at (- now (t/days 20))})]}
                         :mentions [(elsewhere {:number 7 :author "grace" :title "Mentioned elsewhere"
-                                               :assignees #{"grace"}})]
-                        :review-requests [(elsewhere {:number 8 :author "ada" :title "Mine elsewhere"
-                                                      :requested-reviewers #{"ada"}})]
+                                               :assignees #{"grace"}})
+                                   (elsewhere {:number 8 :author "ada" :title "Mine elsewhere"
+                                               :assignees #{"ada"}})]
                         :recently-merged []}}
               :configuration {:repositories #{{:owner "ACME" :name "Widget"}}}})]
     (collector/collect! sys :manual)
@@ -169,7 +169,7 @@
         (is (not (str/includes? body "Mentioned elsewhere")))
         (is (str/includes? body "Nothing is assigned to @grace."))))
     (testing "nor does the operator's own work"
-      (doseq [slug ["authored" "to-review"]]
+      (doseq [slug ["authored" "to-continue"]]
         (is (not (str/includes? (ui/my-work-fragment sys (ui/my-work-group slug))
                                 "Mine elsewhere"))
             slug)))))
