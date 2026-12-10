@@ -33,7 +33,7 @@
 
 (defn my-work-group
   "The group of the operator's own business a page slug names — `authored`,
-  `to-review`, `assigned`, `addressed` — or nil."
+  `to-continue`, `to-review`, `assigned`, `addressed` — or nil."
   [slug]
   (gitdesk/my-work-group slug))
 

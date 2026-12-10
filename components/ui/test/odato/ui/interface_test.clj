@@ -96,6 +96,29 @@
       (is (str/includes? body "Show 1 draft")))
     (is (nil? (ui/my-work-group "starred")))))
 
+(deftest what-is-assigned-to-the-operator-splits-on-who-wrote-it
+  (let [sys (testing*/configured!
+             {:github {:login "ada"
+                       :pull-requests
+                       {:repository-pull-requests
+                        {"acme/widget"
+                         [(fix/observation {:number 1 :author "ada" :title "Mine, back to me"
+                                            :assignees #{"ada"} :updated-at now})
+                          (fix/observation {:number 2 :author "grace" :title "Grace's, for me"
+                                            :assignees #{"ada"} :updated-at now})]}
+                        :mentions [] :review-requests [] :recently-merged []}}})
+        listed (fn [slug] (ui/my-work-fragment sys (ui/my-work-group slug)))]
+    (collector/collect! sys :manual)
+    (testing "the operator's own pull request is theirs to continue"
+      (is (str/includes? (listed "to-continue") "Mine, back to me"))
+      (is (not (str/includes? (listed "to-continue") "for me"))))
+    (testing "someone else's is assigned"
+      (is (re-find #"Grace(&apos;|&#39;|')s, for me" (listed "assigned")))
+      (is (not (str/includes? (listed "assigned") "Mine, back to me"))))
+    (testing "the dashboard puts the new count after authored"
+      (is (re-find #"my/authored.*my/to-continue.*my/to-review.*my/assigned"
+                   (ui/gitdesk-fragment sys))))))
+
 (deftest the-aging-count-leads-to-the-page-listing-what-it-counts
   (let [sys (installation)]
     (collector/collect! sys :manual)

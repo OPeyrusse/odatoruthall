@@ -25,38 +25,49 @@ use "./collection.allium" as collection
 ------------------------------------------------------------
 
 surface MyWork {
-    -- The operator's own business: what they wrote, what waits for them, what
-    -- was handed to them, and what has come back to them.
+    -- The operator's own business: what they wrote, which of it is handed
+    -- back to them, what waits for them, what others handed to them, and what
+    -- has come back to them.
     facing operator: access/Operator
 
     let mine = collection/snapshot.collected_pull_requests
 
     let authored = mine where authored_by(operator.account_login) and is_open
+    let to_continue = authored where assigned_to(operator.account_login)
     let to_review = mine
         where review_requested_from(operator.account_login) and is_open
-    let assigned = mine where assigned_to(operator.account_login) and is_open
+    let assigned = mine
+        where assigned_to(operator.account_login)
+            and not authored_by(operator.account_login) and is_open
     let addressed = mine where addressed_for(operator.account_login) and is_open
 
     exposes:
         operator.account_login
         authored.count
+        to_continue.count
         to_review.count
         assigned.count
         addressed.count
 
     related:
         MyWorkGroupPage(authored)
+        MyWorkGroupPage(to_continue)
         MyWorkGroupPage(to_review)
         MyWorkGroupPage(assigned)
         MyWorkGroupPage(addressed)
 
     @guarantee EachCountLeadsToItsGroup
-        -- Each of the four counts is a way in: following it opens the page
+        -- Each of the five counts is a way in: following it opens the page
         -- dedicated to that group, which lists every pull request in it. The
         -- dashboard itself lists none of them.
 
     @guarantee DraftsAreCounted
         -- A draft counts towards every group it belongs to.
+
+    @guarantee AssignedSplitsOnAuthorship
+        -- A pull request assigned to the operator is in exactly one of
+        -- *to continue*, when they wrote it, and *assigned*, when someone
+        -- else did.
 
     @guarantee AddressedMeansBackInMyCourt
         -- A pull request is *addressed* for the operator when they asked for
