@@ -183,7 +183,6 @@
 (deftest every-search-is-held-to-the-tracked-repositories
   (let [tracked #{{:owner "acme" :name "widget"} {:owner "acme" :name "gadget"}}]
     (doseq [[kind start] {:mentions "is:pr is:open mentions:ada"
-                          :review-requests "is:pr is:open review-requested:ada"
                           :recently-merged "is:pr is:merged merged:>="}]
       (testing (name kind)
         (let [q (searched kind tracked)]

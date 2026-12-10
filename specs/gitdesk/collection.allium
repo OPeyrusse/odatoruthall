@@ -8,9 +8,8 @@
 -- survive a restart. The first collection starts as soon as the installation
 -- does, so the snapshot is filled without waiting for a cadence tick.
 --
--- Four sources feed it: the open pull requests of each tracked repository, the
--- pull requests mentioning the operator, those with a review requested from
--- the operator, and those merged recently. They are collected one at a time,
+-- Three sources feed it: the open pull requests of each tracked repository,
+-- the pull requests mentioning the operator, and those merged recently. They are collected one at a time,
 -- each paginating to exhaustion before the next one starts.
 --
 -- Three promises hold throughout:
@@ -33,7 +32,6 @@ use "./pull-request.allium" as prs
 enum SourceKind {
     repository_pull_requests    -- the open pull requests of one tracked repository
     | mentions                  -- pull requests of the tracked repositories mentioning the operator
-    | review_requests           -- pull requests of the tracked repositories awaiting the operator's review
     | recently_merged           -- pull requests of the tracked repositories merged within the merged window
 }
 
@@ -102,8 +100,6 @@ entity Snapshot {
     assigned_to(login): collected_pull_requests where assigned_to(login)
     drafted_by(login): collected_pull_requests
         where authored_by(login) and facts.is_draft
-    review_requested_from(login): collected_pull_requests
-        where review_requested_from(login)
     addressed_for(login): collected_pull_requests where addressed_for(login)
 }
 
@@ -325,7 +321,6 @@ rule CycleQueuesItsSources {
         for repository in in_force.tracked_repositories:
             SourceQueued(cycle: cycle, kind: repository_pull_requests, repository: repository)
         SourceQueued(cycle: cycle, kind: mentions, repository: null)
-        SourceQueued(cycle: cycle, kind: review_requests, repository: null)
         SourceQueued(cycle: cycle, kind: recently_merged, repository: null)
 }
 
@@ -606,9 +601,9 @@ surface GithubCollectionIntegration {
 
     @guarantee OnlyTrackedRepositoriesAreAskedFor
         -- Every source asks GitHub about the tracked repositories only: the
-        -- mentions, the review requests and the recently merged are searches
-        -- held to them. Nothing from any other repository is of interest, and
-        -- asking for it would only spend the budget.
+        -- mentions and the recently merged are searches held to them. Nothing
+        -- from any other repository is of interest, and asking for it would
+        -- only spend the budget.
 }
 
 surface InstallationLifecycle {

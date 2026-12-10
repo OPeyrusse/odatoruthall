@@ -207,7 +207,6 @@ query($q: String!, $login: String!, $cursor: String) {
   [{:keys [kind login repositories merged-window-ms now-ms]}]
   (str (case kind
          :mentions (str "is:pr is:open mentions:" login)
-         :review-requests (str "is:pr is:open review-requested:" login)
          :assigned (str "is:pr is:open assignee:" login)
          :recently-merged (str "is:pr is:merged merged:>="
                                (merged-since merged-window-ms now-ms)))

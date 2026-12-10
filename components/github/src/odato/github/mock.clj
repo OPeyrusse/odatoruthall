@@ -13,7 +13,6 @@
      :pull-requests
        {:repository-pull-requests {\"acme/widget\" [observation ...]}
         :mentions         [observation ...]
-        :review-requests  [observation ...]
         :recently-merged  [observation ...]}
      :activities
        {:github-commits [activity ...] :github-comments [...] ...}

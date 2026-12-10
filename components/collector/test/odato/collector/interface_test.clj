@@ -19,7 +19,6 @@
                            (fix/observation {:number 3 :author "stranger"
                                              :updated-at now})]}
            :mentions [(fix/observation {:number 4 :author "grace" :updated-at now})]
-           :review-requests []
            :recently-merged []}}
          overrides))
 
@@ -42,9 +41,9 @@
              {:repository-pull-requests
               {"acme/widget" [(fix/observation {:number 1 :author "ada" :updated-at now})]}
               :mentions [(fix/observation {:owner "other" :name "thing" :number 4
+                                           :author "grace" :updated-at now})
+                         (fix/observation {:owner "Acme" :name "Widget" :number 5
                                            :author "grace" :updated-at now})]
-              :review-requests [(fix/observation {:owner "Acme" :name "Widget" :number 5
-                                                  :author "grace" :updated-at now})]
               :recently-merged []})]
     (collector/collect! sys :manual)
     (is (= #{1 5} (set (map :number (collector/pull-requests sys))))
@@ -58,7 +57,7 @@
                      (map :source))]
       (is (= [[:repository-pull-requests "acme/widget"]
               [:repository-pull-requests "acme/widget"]
-              :mentions :review-requests :recently-merged]
+              :mentions :recently-merged]
              calls)
           "the repository paginates to exhaustion before the next source starts"))))
 
@@ -146,7 +145,7 @@
                            {"acme/widget" [(fix/observation {:number 1 :author "ada"
                                                              :comment-count 10
                                                              :updated-at now})]}
-                           :mentions [] :review-requests [] :recently-merged []})]
+                           :mentions [] :recently-merged []})]
     (collector/collect! sys :manual)
     (is (not (:conflicting? (first (collector/pull-requests sys)))))
     (let [calls-before (count (github/calls (:github sys)))]
@@ -187,5 +186,5 @@
     (is (not (t/within-collection-window? (testing*/now sys)
                                           (:window (config/current sys)))))
     (collector/run-cycle! sys (:cycle started))
-    (is (= 4 (count (:collected-sources (collector/snapshot sys))))
+    (is (= 3 (count (:collected-sources (collector/snapshot sys))))
         "every source had its turn")))

@@ -116,13 +116,15 @@
 ;; ------------------------------------------------------------- the surfaces
 
 (defn- my-work
-  "The operator's own business: what they wrote, what waits for them, what was
-  handed to them, and what has come back to them."
+  "The operator's own business: what they wrote, which of it is handed back to
+  them, what others handed to them, and what has come back to them."
   [operator pull-requests]
-  (let [open (filterv :open? pull-requests)]
-    {:authored (filterv #(prs/authored-by? % operator) open)
-     :to-review (filterv #(prs/review-requested-from? % operator) open)
-     :assigned (filterv #(prs/assigned-to? % operator) open)
+  (let [open (filterv :open? pull-requests)
+        own? #(prs/authored-by? % operator)
+        assigned (filterv #(prs/assigned-to? % operator) open)]
+    {:authored (filterv own? open)
+     :to-continue (filterv own? assigned)
+     :assigned (filterv (complement own?) assigned)
      :addressed (filterv #(prs/addressed-for? % operator) open)}))
 
 (def my-work-groups
@@ -130,8 +132,8 @@
   shows them. The slug names the page dedicated to each one."
   [{:group :authored :slug "authored" :label "authored" :title "Authored"
     :empty "Nothing you wrote is in flight."}
-   {:group :to-review :slug "to-review" :label "to review" :title "To review"
-    :empty "Nobody is waiting on your review."}
+   {:group :to-continue :slug "to-continue" :label "to continue" :title "To continue"
+    :empty "None of your pull requests is assigned to you."}
    {:group :assigned :slug "assigned" :label "assigned" :title "Assigned"
     :empty "Nothing is assigned to you."}
    {:group :addressed :slug "addressed" :label "addressed" :title "Addressed"
