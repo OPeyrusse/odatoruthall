@@ -7,8 +7,9 @@
             [odato.time.interface :as t]))
 
 (def sources
-  "One source at a time, GitHub first. The comments cost a call per issue, so
-  they come last.
+  "One source per service at a time, GitHub's and Jira's side by side, each
+  service's in this order. The comments cost a call per issue, so they come
+  last.
 
   Logging time is not an activity, so the worklogs are not a source: the time
   Jira holds is read per task once the sources are drained."

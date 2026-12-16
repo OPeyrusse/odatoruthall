@@ -1,6 +1,8 @@
 (ns odato.discovery.scan
   "One day scan: the queue, the pages, the attribution and the end."
-  (:require [odato.access.interface :as access]
+  (:require [clojure.tools.logging :as log]
+            [odato.access.interface :as access]
+            [odato.concurrency.interface :as concurrency]
             [odato.db.interface :as db]
             [odato.discovery.core :as core]
             [odato.github.interface :as github]
@@ -184,14 +186,19 @@
 
 ;; ------------------------------------------------------------- one source's turn
 
+(defn- ms [nanos] (quot (long nanos) 1000000))
+
+(defn- since-ms [started-ns] (ms (- (System/nanoTime) started-ns)))
+
 (defn- task-row [sys task-id]
   (db/entity-map (db/db (core/volatile* sys)) :scan-task/id task-id))
 
-(defn- next-task [sys scan-id]
+(defn- next-task [sys scan-id service]
   (let [d (db/db (core/volatile* sys))
         scan-eid (db/lookup d :scan/id scan-id)]
     (->> (db/all d :scan-task/id)
          (filter #(and (= :queued (:scan-task/status %))
+                       (= service (:scan-task/service %))
                        (= scan-eid (get-in % [:scan-task/scan :db/id]))))
          (sort-by :scan-task/order)
          first)))
@@ -215,19 +222,24 @@
   keeps its cursor."
   [sys scan-id day-starts-at task-id]
   (db/put! (core/volatile* sys) :scan-task/id task-id {:scan-task/status :scanning})
-  (loop [cursor (:scan-task/page-cursor (task-row sys task-id))]
+  (loop [cursor (:scan-task/page-cursor (task-row sys task-id))
+         stats {:pages 0 :activities 0 :fetch-ns 0 :record-ns 0}]
     (let [task (task-row sys task-id)
           github? (= :github (:scan-task/service task))]
       (when (and github? (not (access/budget-available? sys)))
         (core/emit! sys {:type :scan/waiting-on-quota :day day-starts-at :scan scan-id
                          :until (:budget/resets-at (access/budget sys))})
         (access/await-budget! sys))
-      (let [answer (fetch-page sys task day-starts-at cursor)]
+      (let [fetch-started (System/nanoTime)
+            answer (fetch-page sys task day-starts-at cursor)
+            stats (-> stats
+                      (update :pages inc)
+                      (update :fetch-ns + (- (System/nanoTime) fetch-started)))]
         (when (and github? (:budget answer))
           (access/budget-observed! sys (or (get-in answer [:budget :remaining]) 1)
                                    (get-in answer [:budget :resets-at])))
         (cond
-          (:retry answer) (do (access/await-budget! sys) (recur cursor))
+          (:retry answer) (do (access/await-budget! sys) (recur cursor stats))
 
           (:failure answer)
           (do (db/put! (core/volatile* sys) :scan-task/id task-id
@@ -236,19 +248,25 @@
                         :scan-task/failure (:failure answer)})
               (core/emit! sys {:type :scan/source-failed :day day-starts-at :scan scan-id
                                :source (:scan-task/source task)
-                               :failure (:failure answer)}))
+                               :failure (:failure answer)})
+              (assoc stats :failure (:failure answer)))
 
           :else
-          (let [recorded (doall (keep #(record-activity! sys day-starts-at %)
-                                      (:activities answer)))]
+          (let [record-started (System/nanoTime)
+                recorded (doall (keep #(record-activity! sys day-starts-at %)
+                                      (:activities answer)))
+                stats (-> stats
+                          (update :activities + (count (:activities answer)))
+                          (update :record-ns + (- (System/nanoTime) record-started)))]
             (db/put! (core/volatile* sys) :scan-task/id task-id
                      {:scan-task/page-cursor (:next-cursor answer)
                       :scan-task/found-count (+ (long (or (:scan-task/found-count task) 0))
                                                 (count recorded))})
             (if-let [next-cursor (:next-cursor answer)]
-              (recur next-cursor)
-              (db/put! (core/volatile* sys) :scan-task/id task-id
-                       {:scan-task/status :succeeded :scan-task/page-cursor nil}))))))))
+              (recur next-cursor stats)
+              (do (db/put! (core/volatile* sys) :scan-task/id task-id
+                           {:scan-task/status :succeeded :scan-task/page-cursor nil})
+                  stats))))))))
 
 ;; ------------------------------------------------------ the time Jira holds
 
@@ -270,49 +288,82 @@
   it. The reading follows the tasks: a worklog on a ticket the day does not
   carry is never asked for, and puts nothing on the day.
 
+  The readings are asked for a few at a time, as a submission writes, and
+  handed over one by one once Jira has answered them all.
+
   A reading that failed hands nothing over, so that task keeps what the last
   scan read rather than appearing to have lost its time. Answers how many
   could not be read."
   [sys scan-id day-starts-at]
-  (let [unread (reduce
-                (fn [unread issue-key]
-                  (let [answer (read-task-time sys day-starts-at issue-key)]
-                    (if-let [failure (:failure answer)]
-                      (do (core/emit! sys {:type :scan/task-time-unread
-                                           :day day-starts-at :scan scan-id :key issue-key
-                                           :failure failure})
-                          (inc unread))
-                      (do (worklog/jira-time-on-task! sys day-starts-at issue-key answer)
-                          unread))))
+  (let [started (System/nanoTime)
+        issue-keys (mapv :work-item-key (:entries (worklog/day sys day-starts-at)))
+        answers (concurrency/bounded-map jira/max-concurrent-calls
+                                         #(read-task-time sys day-starts-at %)
+                                         issue-keys)
+        unread (reduce
+                (fn [unread [issue-key answer]]
+                  (if-let [failure (:failure answer)]
+                    (do (core/emit! sys {:type :scan/task-time-unread
+                                         :day day-starts-at :scan scan-id :key issue-key
+                                         :failure failure})
+                        (inc unread))
+                    (do (worklog/jira-time-on-task! sys day-starts-at issue-key answer)
+                        unread)))
                 0
-                (map :work-item-key (:entries (worklog/day sys day-starts-at))))]
+                (map vector issue-keys answers))]
+    (log/info "scan" (t/format-day day-starts-at) "jira-time:" (count issue-keys) "tasks,"
+              unread "unread," (since-ms started) "ms")
     (db/put! (core/volatile* sys) :scan/id scan-id {:scan/unread unread})
     unread))
 
 ;; --------------------------------------------------------------- the whole scan
 
-(defn- scan-to-the-end! [sys scan-id day-starts-at]
+(defn- scan-service!
+  "One service's sources, one after the other, in the order they were queued."
+  [sys scan-id day-starts-at service]
   (loop []
-    (if-let [task (next-task sys scan-id)]
-      (do (scan-source! sys scan-id day-starts-at (:scan-task/id task))
-          (recur))
-      (let [unread (read-jira-time! sys scan-id day-starts-at)
-            scan (core/last-scan sys day-starts-at)
-            orphans (count (core/orphans-on sys day-starts-at))]
-        (db/put! (core/volatile* sys) :scan/id scan-id
-                 {:scan/status :completed :scan/finished-at (core/now sys)})
-        ;; The day records when it was last scanned, whether or not the scan
-        ;; found anything: a day scanned and empty is a different thing from
-        ;; a day never scanned.
-        (worklog/mark-scanned! sys day-starts-at (core/now sys))
-        (core/emit! sys {:type :scan/completed
-                         :scan scan-id
-                         :day day-starts-at
-                         :failures (:failed scan)
-                         :unread unread
-                         :unattributed orphans})
-        {:scan scan-id :day day-starts-at :failures (:failed scan)
-         :unread unread :unattributed orphans}))))
+    (when-let [task (next-task sys scan-id service)]
+      (let [started (System/nanoTime)
+            {:keys [pages activities fetch-ns record-ns failure]}
+            (scan-source! sys scan-id day-starts-at (:scan-task/id task))]
+        ;; Recording an activity asks Jira about every key it names that is
+        ;; not known yet, so record time is mostly those lookups.
+        (log/info "scan" (t/format-day day-starts-at)
+                  (str (inc (:scan-task/order task)) "/" (count core/sources))
+                  (str (name (:scan-task/source task)) ":")
+                  (since-ms started) "ms total," pages "pages,"
+                  activities "activities, fetch" (ms fetch-ns) "ms, record"
+                  (str (ms record-ns) " ms" (when failure (str " — failed: " (name failure))))))
+      (recur))))
+
+(defn- scan-to-the-end!
+  "GitHub's sources and Jira's side by side: the two services do not wait on
+  each other, and a GitHub quota wait holds up only GitHub's. The time Jira
+  holds is read once both are drained, because it follows the tasks they put
+  on the day."
+  [sys scan-id day-starts-at]
+  (let [scan-started (System/nanoTime)]
+    (concurrency/in-parallel #(scan-service! sys scan-id day-starts-at :github)
+                             #(scan-service! sys scan-id day-starts-at :jira))
+    (let [unread (read-jira-time! sys scan-id day-starts-at)
+          scan (core/last-scan sys day-starts-at)
+          orphans (count (core/orphans-on sys day-starts-at))]
+      (db/put! (core/volatile* sys) :scan/id scan-id
+               {:scan/status :completed :scan/finished-at (core/now sys)})
+      ;; The day records when it was last scanned, whether or not the scan
+      ;; found anything: a day scanned and empty is a different thing from
+      ;; a day never scanned.
+      (worklog/mark-scanned! sys day-starts-at (core/now sys))
+      (core/emit! sys {:type :scan/completed
+                       :scan scan-id
+                       :day day-starts-at
+                       :failures (:failed scan)
+                       :unread unread
+                       :unattributed orphans})
+      (log/info "scan" (t/format-day day-starts-at) "completed in"
+                (since-ms scan-started) "ms")
+      {:scan scan-id :day day-starts-at :failures (:failed scan)
+       :unread unread :unattributed orphans})))
 
 (defn run-scan!
   "Runs a scan to its end, then hands the day back to the worklog. A scan

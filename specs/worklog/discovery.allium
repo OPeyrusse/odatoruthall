@@ -176,18 +176,29 @@ entity DayScan {
     attributed_activities: activities where is_attributed
     unattributed_activities: activities where not is_attributed
 
-    -- One source at a time, so there is at most one in flight; it is the one a
-    -- quota wait resumes.
-    current_task: sole(scanning_tasks)
+    queued_github_tasks: queued_tasks where service = github
+    queued_jira_tasks: queued_tasks where service = jira
+    scanning_github_tasks: scanning_tasks where service = github
+    scanning_jira_tasks: scanning_tasks where service = jira
+
+    -- One source per service at a time: GitHub's and Jira's side by side. So
+    -- there is at most one GitHub source in flight; it is the one a quota
+    -- wait resumes.
+    current_github_task: sole(scanning_github_tasks)
 
     is_waiting_on_quota: status = running
         and access/github_budget.status = exhausted
-        and scanning_tasks.count > 0
+        and scanning_github_tasks.count > 0
 
-    is_idle: status = running
-        and scanning_tasks.count = 0
-        and queued_tasks.count > 0
+    is_github_idle: status = running
+        and scanning_github_tasks.count = 0
+        and queued_github_tasks.count > 0
         and access/github_budget.status = available
+
+    -- Jira's sources do not spend the GitHub budget, so they do not wait on it.
+    is_jira_idle: status = running
+        and scanning_jira_tasks.count = 0
+        and queued_jira_tasks.count > 0
 
     -- Every source has had its turn: what the operator did is known, and the
     -- tasks it put on the day are there.
@@ -339,9 +350,9 @@ rule ScanQueuesItsSources {
             service: jira, status: queued, found_count: 0)
 }
 
-rule NextScanSourceStarts {
-    when: scan: DayScan.is_idle
-    let next = first_queued(scan.queued_tasks)
+rule NextGithubSourceStarts {
+    when: scan: DayScan.is_github_idle
+    let next = first_queued(scan.queued_github_tasks)
     requires: next.status = queued
     requires: scan.status = running
     ensures:
@@ -349,8 +360,23 @@ rule NextScanSourceStarts {
         ActivityPageRequested(task: next, day: scan.day, cursor: next.page_cursor)
 
     @guidance
-        -- One source at a time, each paginating to exhaustion before the next
-        -- starts, exactly as gitdesk collects.
+        -- One GitHub source at a time, each paginating to exhaustion before
+        -- the next starts, exactly as gitdesk collects.
+}
+
+rule NextJiraSourceStarts {
+    when: scan: DayScan.is_jira_idle
+    let next = first_queued(scan.queued_jira_tasks)
+    requires: next.status = queued
+    requires: scan.status = running
+    ensures:
+        next.status = scanning
+        ActivityPageRequested(task: next, day: scan.day, cursor: next.page_cursor)
+
+    @guidance
+        -- One Jira source at a time too, but alongside GitHub's: the two
+        -- services do not wait on each other, so a scan takes as long as the
+        -- slower of the two rather than both end to end.
 }
 
 ------------------------------------------------------------
@@ -366,7 +392,7 @@ rule ActivityPageScanned {
         task.found_count = task.found_count + activities.count
         if next_cursor != null:
             task.page_cursor = next_cursor
-            if exists access/GithubBudget{status: available}:
+            if task.service = jira or exists access/GithubBudget{status: available}:
                 ActivityPageRequested(task: task, day: task.scan.day, cursor: next_cursor)
         else:
             task.page_cursor = null
@@ -529,7 +555,9 @@ rule ScanReadsJiraTime {
     @guidance
         -- The reading follows the tasks, not the other way round: a worklog
         -- on a ticket the day does not carry is never asked for, and puts
-        -- nothing on the day.
+        -- nothing on the day. The readings are asked for side by side, a few
+        -- at a time, as a submission writes: Jira throttles a burst from one
+        -- account.
 }
 
 rule TaskTimeRead {
@@ -572,7 +600,7 @@ rule ScanWaitsOnQuota {
     when: budget: access/GithubBudget.status becomes exhausted
     for scan in DayScans:
         requires: scan.status = running
-        requires: scan.current_task.service = github
+        requires: scan.scanning_github_tasks.count > 0
         ensures:
             ScanWaitingOnQuota(scan: scan, until: budget.resets_at)
 
@@ -585,9 +613,9 @@ rule ScanWaitsOnQuota {
 rule ScanResumes {
     when: access/GithubBudgetReplenished(budget)
     for scan in DayScans:
-        let resumed = scan.current_task
+        let resumed = scan.current_github_task
         requires: scan.status = running
-        requires: scan.scanning_tasks.count > 0
+        requires: scan.scanning_github_tasks.count > 0
         ensures:
             ActivityPageRequested(task: resumed, day: scan.day, cursor: resumed.page_cursor)
 }

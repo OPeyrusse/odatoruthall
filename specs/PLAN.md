@@ -170,8 +170,9 @@ Removing an entry Jira holds withdraws the worklog from Jira first.
 reads the operator's own activity on that day — on GitHub, their commits, their
 comments, the pull requests they opened and the ones they reviewed; on Jira,
 the comments they wrote, the issues they created and the issues they closed —
-one source at a time, paginating to exhaustion, with quota exhaustion a wait
-rather than a failure, exactly as gitdesk collects. Every activity names the
+one source per service at a time, GitHub's and Jira's side by side, each
+paginating to exhaustion, with quota exhaustion a wait rather than a failure,
+exactly as gitdesk collects. Every activity names the
 Jira issues it belongs to; each named issue becomes a task on that day with no
 time on it.
 

@@ -4,10 +4,10 @@
   Nothing is written to Jira while the operator types. A worklog is created,
   updated or withdrawn only because they submitted a day or removed an entry."
   (:require [odato.access.interface :as access]
+            [odato.concurrency.interface :as concurrency]
             [odato.db.interface :as db]
             [odato.jira.interface :as jira]
-            [odato.worklog.core :as core])
-  (:import (java.util.concurrent Executors Semaphore)))
+            [odato.worklog.core :as core]))
 
 (defn- acknowledged! [sys e worklog-id]
   (db/put! (core/conn sys) :wl-entry/id (:id e)
@@ -47,17 +47,9 @@
   "Each entry's EntrySubmitted, at most `:submission-concurrency` of them
   waiting on Jira at once. The outcomes come back in the entries' order."
   [sys entries]
-  (let [window (Semaphore. (int (:submission-concurrency core/config)))]
-    (with-open [executor (Executors/newVirtualThreadPerTaskExecutor)]
-      (->> entries
-           (mapv (fn [e]
-                   (.submit executor
-                            ^java.util.concurrent.Callable
-                            (fn []
-                              (.acquire window)
-                              (try (submit-entry! sys e)
-                                   (finally (.release window)))))))
-           (mapv deref)))))
+  (concurrency/bounded-map (:submission-concurrency core/config)
+                           #(submit-entry! sys %)
+                           entries))
 
 (defn submit-day!
   "DaySubmitted / DayNotSubmitted. Only what Jira does not already hold is

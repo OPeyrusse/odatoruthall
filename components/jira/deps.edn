@@ -1,3 +1,4 @@
 {:paths ["src"]
- :deps {poly/http {:local/root "../http"}
+ :deps {poly/concurrency {:local/root "../concurrency"}
+        poly/http {:local/root "../http"}
         poly/time {:local/root "../time"}}}

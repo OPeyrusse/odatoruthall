@@ -19,6 +19,11 @@
 
 (defn mock-client [script] (mock/client script))
 
+(def max-concurrent-calls
+  "How many calls to Jira may be in flight at once, when a question costs one
+  call per issue."
+  client/max-concurrent-calls)
+
 (defn whoami
   "`{:login ...}`, or `{:failure ...}`."
   [c]

@@ -10,19 +10,26 @@
     * comments       — core JQL cannot ask \"issues this account commented on\".
       So the day's touched issues are asked for, and each one's comments are
       read and kept only when this account wrote them on this day. It costs a
-      call per issue, which is why it is the last source in the queue.
+      call per issue, which is why it is the last source in the queue, and
+      why those calls are made a few at a time.
 
   Every activity a Jira source returns names its issue, so a Jira activity is
   never an orphan. None carries time: logging time is not an activity. The time
   Jira holds is read per task instead, once the day's tasks are known — the
   operator's own worklogs on one issue, over the day as an exact epoch range."
   (:require [clojure.string :as str]
+            [odato.concurrency.interface :as concurrency]
             [odato.http.interface :as http]
             [odato.jira.protocol :as protocol]
             [odato.time.interface :as t])
   (:import (java.util Base64)))
 
 (def ^:private page-size 50)
+
+(def max-concurrent-calls
+  "Calls to Jira in flight at once when one question costs a call per issue.
+  Jira Cloud throttles a burst from one account, so the window stays small."
+  5)
 
 ;; ------------------------------------------------------------ rate limits
 
@@ -148,7 +155,11 @@
                               (str (+ start-at (count issues)))))]
         {:activities (vec (case source
                             :jira-comments
-                            (mapcat #(comments-on api base-url login day-starts-at %) issues)
+                            (->> issues
+                                 (concurrency/bounded-map
+                                  max-concurrent-calls
+                                  #(vec (comments-on api base-url login day-starts-at %)))
+                                 (apply concat))
                             (map #(->issue-activity base-url source day-starts-at %) issues)))
          :next-cursor next-cursor}))))
 
