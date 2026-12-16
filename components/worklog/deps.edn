@@ -1,5 +1,6 @@
 {:paths ["src"]
- :deps {poly/db {:local/root "../db"}
+ :deps {poly/concurrency {:local/root "../concurrency"}
+        poly/db {:local/root "../db"}
         poly/time {:local/root "../time"}
         poly/events {:local/root "../events"}
         poly/access {:local/root "../access"}

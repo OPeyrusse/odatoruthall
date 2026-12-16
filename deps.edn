@@ -13,6 +13,7 @@
   {:extra-paths ["development/src" "projects/server/resources"]
    :extra-deps
    {poly/time         {:local/root "components/time"}
+    poly/concurrency  {:local/root "components/concurrency"}
     poly/events       {:local/root "components/events"}
     poly/db           {:local/root "components/db"}
     poly/turso        {:local/root "components/turso"}
@@ -36,6 +37,7 @@
   ;; Every brick's tests, run with Clojure's own runner.
   :test
   {:extra-paths ["components/time/test"
+                 "components/concurrency/test"
                  "components/events/test"
                  "components/db/test"
                  "components/turso/test"
