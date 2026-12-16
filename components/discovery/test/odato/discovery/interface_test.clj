@@ -4,6 +4,8 @@
             [odato.events.interface :as events]
             [odato.fixtures :as fix]
             [odato.github.interface :as github]
+            [odato.github.protocol :as github-protocol]
+            [odato.jira.interface :as jira]
             [odato.testing :as testing*]
             [odato.time.interface :as t]
             [odato.worklog.interface :as worklog]))
@@ -221,14 +223,45 @@
         (is (nil? (worklog/busy-with sys today))
             "and the day is free again once the scan ends")))))
 
-(deftest sources-take-their-turn-one-at-a-time
+(deftest each-service-takes-its-sources-one-at-a-time
   (let [sys (installation)]
     (discovery/scan! sys today)
     (is (= [:github-commits :github-comments :github-pull-requests :github-reviews]
            (->> (github/calls (:github sys))
                 (filter #(= :activity (:op %)))
                 (map :source)))
-        "GitHub first, in the order the scan queues them")))
+        "GitHub's in the order the scan queues them")
+    (is (= [:jira-issues-created :jira-issues-closed :jira-comments]
+           (->> (jira/calls (:jira sys))
+                (filter #(= :activity (:op %)))
+                (map :source)))
+        "and Jira's too")))
+
+(deftest github-and-jira-are-scanned-side-by-side
+  (let [sys (installation)
+        mock (:github sys)
+        jira-asked? #(boolean (some (comp #{:activity} :op) (jira/calls (:jira sys))))
+        jira-answered-first (atom nil)
+        ;; GitHub's first page waits until Jira has been asked for activity:
+        ;; scanned one service after the other, it would wait in vain.
+        held (reify github-protocol/GithubClient
+               (-whoami [_] (github-protocol/-whoami mock))
+               (-fetch-pull-requests [_ request]
+                 (github-protocol/-fetch-pull-requests mock request))
+               (-fetch-activity [_ request]
+                 (when (= :github-commits (:source request))
+                   (loop [waited 0]
+                     (when (and (not (jira-asked?)) (< waited 2000))
+                       (Thread/sleep 10)
+                       (recur (+ waited 10))))
+                   (reset! jira-answered-first (jira-asked?)))
+                 (github-protocol/-fetch-activity mock request)))
+        sys (assoc sys :github held)]
+    (discovery/scan! sys today)
+    (is (true? @jira-answered-first)
+        "Jira was asked while GitHub's first source was still in flight")
+    (is (= ["ABC-1"] (map :work-item-key (:entries (worklog/day sys today))))
+        "and the day carries what both found")))
 
 (deftest quota-exhaustion-is-a-wait-during-a-scan
   (let [sys (installation

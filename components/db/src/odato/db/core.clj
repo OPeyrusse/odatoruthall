@@ -162,10 +162,13 @@
                :storage storage
                :file (when file (str file))}]
     ;; A storage writes through on every transaction on its own; a file needs
-    ;; somebody to notice.
+    ;; somebody to notice. Transactions made side by side notify side by side,
+    ;; so the file is written by one at a time, and always with the latest
+    ;; database: an older one cannot land last.
     (when (= :file backend)
-      (d/listen! durable ::persist
-                 (fn [{:keys [db-after]}] (write-datoms! file db-after))))
+      (let [writing (Object.)]
+        (d/listen! durable ::persist
+                   (fn [_] (locking writing (write-datoms! file @durable))))))
     store))
 
 (defn close! [store]

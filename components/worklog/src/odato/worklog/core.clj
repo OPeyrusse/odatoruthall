@@ -186,6 +186,8 @@
 
 ;; ------------------------------------------------- putting a task on a day
 
+(defonce ^:private entry-addition (Object.))
+
 (defn add-task!
   "TaskAddedToDay / TaskDiscoveredOnDay / TaskNotAddedToDay.
 
@@ -202,23 +204,28 @@
                       :fault :day-outside-window})
           {:ok false :fault :day-outside-window})
 
-      (some #(= issue-key (:work-item-key %)) (entries-on sys day-starts-at))
-      (do (emit! sys {:type :worklog/entry-refused :day day-starts-at
-                      :fault :task-already-on-day})
-          {:ok false :fault :task-already-on-day})
-
       :else
-      (let [id (str (random-uuid))]
-        (ensure-day! sys day-starts-at)
-        (db/transact! (conn sys)
-                      [{:wl-entry/id id
-                        :wl-entry/day [:work-day/starts-at day-starts-at]
-                        :wl-entry/work-item [:work-item/key issue-key]
-                        :wl-entry/origin origin
-                        :wl-entry/status :drafted}])
-        (emit! sys {:type :worklog/task-put-on-day :day day-starts-at
-                    :key issue-key :origin origin})
-        {:ok true :entry (entry sys id)}))))
+      (let [id (str (random-uuid))
+            ;; A scan finds GitHub's work and Jira's side by side, so the same
+            ;; task can be found twice at once: looking and adding are one step.
+            added? (locking entry-addition
+                     (when-not (some #(= issue-key (:work-item-key %))
+                                     (entries-on sys day-starts-at))
+                       (ensure-day! sys day-starts-at)
+                       (db/transact! (conn sys)
+                                     [{:wl-entry/id id
+                                       :wl-entry/day [:work-day/starts-at day-starts-at]
+                                       :wl-entry/work-item [:work-item/key issue-key]
+                                       :wl-entry/origin origin
+                                       :wl-entry/status :drafted}])
+                       true))]
+        (if added?
+          (do (emit! sys {:type :worklog/task-put-on-day :day day-starts-at
+                          :key issue-key :origin origin})
+              {:ok true :entry (entry sys id)})
+          (do (emit! sys {:type :worklog/entry-refused :day day-starts-at
+                          :fault :task-already-on-day})
+              {:ok false :fault :task-already-on-day}))))))
 
 (defn jira-time-on-task!
   "JiraTimeReadBackOntoTheTask / JiraTimeOnATaskTheDayDoesNotCarry.
