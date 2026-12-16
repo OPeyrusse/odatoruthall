@@ -63,3 +63,41 @@
   (let [[answer calls] (serving [{:status 400}] nil write)]
     (is (= {:failure :worklog-refused} answer))
     (is (= 1 calls))))
+
+(deftest comments-are-read-a-few-issues-at-a-time
+  (let [server (HttpServer/create (InetSocketAddress. "127.0.0.1" 0) 0)
+        issues (mapv #(str "ABC-" %) (range 1 13))
+        running (atom 0)
+        peak (atom 0)
+        respond (fn [exchange body]
+                  (let [bytes (.getBytes (json/write-str body) "UTF-8")]
+                    (.add (.getResponseHeaders exchange) "content-type" "application/json")
+                    (.sendResponseHeaders exchange 200 (count bytes))
+                    (doto (.getResponseBody exchange) (.write bytes) (.close))))]
+    (.setExecutor server (java.util.concurrent.Executors/newVirtualThreadPerTaskExecutor))
+    (.createContext server "/"
+                    (reify HttpHandler
+                      (handle [_ exchange]
+                        (let [path (.getPath (.getRequestURI exchange))]
+                          (if-let [[_ issue] (re-find #"/issue/([^/]+)/comment" path)]
+                            (do (swap! peak max (swap! running inc))
+                                (Thread/sleep 50)
+                                (swap! running dec)
+                                (respond exchange
+                                         {:comments [{:id (str issue "-c")
+                                                      :created "2026-09-15T10:00:00.000+0000"
+                                                      :author {:accountId "me"}}]}))
+                            (respond exchange
+                                     {:issues (mapv (fn [k] {:key k :fields {:summary k}})
+                                                    issues)}))))))
+    (.start server)
+    (try
+      (let [client (jira/client {:base-url (str "http://127.0.0.1:" (.getPort (.getAddress server)))
+                                 :email "ada@acme.test" :token "t" :timeout-ms 5000})
+            answer (jira/fetch-activity client {:source :jira-comments :day-starts-at today
+                                                :cursor nil :login "me"})]
+        (is (= (map #(str "Comment on " % " — " %) issues) (map :title (:activities answer)))
+            "every issue's comment, in the issues' order")
+        (is (< 1 @peak) "several issues' comments are asked for at once")
+        (is (<= @peak jira/max-concurrent-calls) "but never more than Jira is asked to bear"))
+      (finally (.stop server 0)))))
