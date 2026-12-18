@@ -644,7 +644,8 @@
         days (worklog/window sys)
         counts (frequencies (keep entry-kind (:entries day)))]
     [:div {:id "worklog-day" :class "flex flex-col gap-4"}
-     [:section {:class (str parts/card (when (:busy-with day) " busy-glow"))}
+     [:section {:class (str parts/card " pinned-summary"
+                            (when (:busy-with day) " busy-glow"))}
       [:div {:class "flex flex-wrap items-center justify-between gap-3 px-4 py-4"}
        [:div
         (parts/back-link "/worklog")
