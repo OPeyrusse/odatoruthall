@@ -102,6 +102,29 @@
   background: var(--busy-fill);
 }
 
+/* A day's summary stays pinned while its tasks are filled in, so the total
+   stays in sight as each one changes it. The first shadow is a band of the
+   page's colour over the gap above it, which the tasks would otherwise show
+   through as they pass; the others are the card's own.
+
+   Unlayered and after `.busy-glow`, so it stays pinned while the day is busy:
+   `sticky` anchors the glow's layers as well as `relative` does. */
+.pinned-summary {
+  --pinned-gap: --spacing(2);
+  --pinned-page: var(--color-slate-50);
+  position: sticky;
+  top: var(--pinned-gap);
+  z-index: 10;
+  box-shadow:
+    0 calc(-1 * var(--pinned-gap)) 0 var(--pinned-page),
+    0 1px 3px 0 rgb(0 0 0 / 0.1),
+    0 1px 2px -1px rgb(0 0 0 / 0.1);
+
+  @variant dark {
+    --pinned-page: var(--color-slate-950);
+  }
+}
+
 /* Motion stays the operator's call: without it, the ring holds still. */
 @media (prefers-reduced-motion: reduce) {
   .busy-glow {
