@@ -26,6 +26,9 @@
                                               :closed-at nil :head-sha ...}}
      :branches {\"acme/owllie-results\" {\"review/...\" {\"owllie/meta.json\" \"{...}\"}}}
      :review-comments {\"acme/widget#12\" [{:id :author :path :line :side ...}]}
+     :stacks {\"acme/widget\" [{:number 3 :base-ref \"main\"
+                                :layers [{:position 1 :number 12 :title ...
+                                          :state :open :draft false :head-sha ...}]}]}
      :delete-failure :credential-rejected        ; deleting a branch fails
      :assigned-pull-requests [{:repository {:owner \"acme\" :name \"widget\"}
                                :number 12 :assignees #{\"ada\"}
@@ -35,7 +38,8 @@
 
   A repository missing from `:repositories` is not found. The branches are
   held in the client's own state, so `write-branch!` can move one under a
-  reader's eyes, the way a running review does. So are the assigned pull
+  reader's eyes, the way a running review does. So are the stacks,
+  which `set-stacks!` replaces, and the assigned pull
   requests: the search answers those whose `:assignees` hold the login asked
   for, in a tracked repository, and an assignee written is added to or
   removed from `:assignees`, so the next search sees it.
@@ -203,6 +207,22 @@
                                                (str (repo-key request) "#" (:number request))]))}
                {:failure :not-found})))
 
+  (-stack-of [_ request]
+    (answer state script :stack-of request
+            #(if-let [failure (get-in script [:failures :stacks])]
+               {:failure failure}
+               {:stack-number (some (fn [s] (when (some (fn [l] (= (:number request) (:number l)))
+                                                        (:layers s))
+                                              (:number s)))
+                                    (get-in @state [:stacks (repo-key request)]))})))
+
+  (-stack [_ request]
+    (answer state script :stack request
+            #(if-let [s (some (fn [s] (when (= (:stack-number request) (:number s)) s))
+                              (get-in @state [:stacks (repo-key request)]))]
+               (if (:failure s) (select-keys s [:failure]) {:stack s})
+               {:failure :not-found})))
+
   (-delete-branch [_ request]
     (answer state script :delete-branch request
             #(if-let [failure (:delete-failure script)]
@@ -232,6 +252,7 @@
 (defn client [script]
   (->MockGithub script (atom {:calls [] :budget-index -1
                               :branches (or (:branches script) {})
+                              :stacks (or (:stacks script) {})
                               :assigned-pull-requests (vec (:assigned-pull-requests script))})))
 
 (defn write-branch!
@@ -239,6 +260,13 @@
   needed."
   [c repository branch files]
   (swap! (:state c) update-in [:branches (repo-key repository) branch] merge files)
+  c)
+
+(defn set-stacks!
+  "Replaces the stacks of a mock repository. One holding a `:failure` fails
+  when it is read."
+  [c repository stacks]
+  (swap! (:state c) assoc-in [:stacks (repo-key repository)] stacks)
   c)
 
 (defn branch-files

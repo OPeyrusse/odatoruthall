@@ -147,6 +147,13 @@
                           #(ui/launch-outcome-fragment outcome)
                           #(ui/owldesk-page sys outcome)))
 
+      ;; A stack followed, from the link of any of its pull requests.
+      [:post ["owldesk" "stacks"]]
+      (let [outcome (review/add-stack! sys (param "url"))]
+        (if (:ok outcome)
+          {:status 303 :headers {"location" (str "/owldesk/stack/" (:id outcome))} :body ""}
+          (html (ui/owldesk-page sys outcome))))
+
       ;; The run picker of a review page, when scripts are off.
       [:get ["owldesk" "review"]]
       (let [run-id (str (param "run"))]
@@ -235,6 +242,43 @@
           (if-let [pull-request (pull-request-by sys owner name number)]
             (html (ui/pull-request-page sys pull-request))
             (not-found sys "No such pull request in the snapshot.")))
+
+        ;; ----------------------------------------------------- stacks
+        ;; /owldesk/stack/:owner/:name/:number
+        (and (= :get request-method) (= 5 (count segments))
+             (= ["owldesk" "stack"] (subvec segments 0 2)))
+        (let [id (str/join "/" (subvec segments 2 5))]
+          (review/read-soon! sys)
+          (review/read-stack-soon! sys id)
+          (if-let [stack (review/stack sys id)]
+            (html (ui/stack-page sys stack))
+            (not-found sys "No such stack. Follow it from the owldesk page.")))
+
+        ;; /sse/owldesk/stack/:owner/:name/:number
+        (and (= :get request-method) (= 6 (count segments))
+             (= ["sse" "owldesk" "stack"] (subvec segments 0 3)))
+        (let [id (str/join "/" (subvec segments 3 6))]
+          (sse/stream sys request
+                      {:relevant? sse/owldesk-event?
+                       :fragment-fn (fn [sys]
+                                      (if-let [stack (review/stack sys id)]
+                                        (ui/stack-fragment sys stack)
+                                        "<div id=\"owldesk-stack\">This stack is no longer followed.</div>"))}))
+
+        ;; /owldesk/stack/:owner/:name/:number/remove
+        (and (= :post request-method) (= 6 (count segments))
+             (= ["owldesk" "stack"] (subvec segments 0 2)) (= "remove" (nth segments 5)))
+        (do (review/remove-stack! sys (str/join "/" (subvec segments 2 5)))
+            {:status 303 :headers {"location" "/owldesk"} :body ""})
+
+        ;; /owldesk/stack/:owner/:name/:number/review/:pull-request
+        (and (= :post request-method) (= 7 (count segments))
+             (= ["owldesk" "stack"] (subvec segments 0 2)) (= "review" (nth segments 5)))
+        (let [id (str/join "/" (subvec segments 2 5))]
+          (if (review/stack sys id)
+            (do (review/review-layer! sys id (parse-long (nth segments 6)))
+                (done request (str "/owldesk/stack/" id)))
+            (not-found sys "No such stack. Follow it from the owldesk page.")))
 
         ;; -------------------------------------------- remarks for Owllie
         ;; /owldesk/review/:run-id/remark?fingerprint=…|file=…&side=…&line=…|kind=general

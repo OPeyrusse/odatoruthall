@@ -300,3 +300,34 @@
           (is (= 303 (:status response)))
           (is (= "/owldesk" (get-in response [:headers "location"])))
           (is (not (str/includes? (:body (GET sys "/owldesk")) "Owllie tunings"))))))))
+
+(deftest a-stack-is-followed-from-its-page
+  (let [pull (fn [n] {:title (str "Layer " n) :author "ada" :state :open})
+        sys (testing/connected!
+             {:github {:repositories {"activeviam/owllie-results" {:files #{".owllie-results"}}}
+                       :pull-request-details (into {} (for [n (range 1 6)] [(str "acme/widget#" n) (pull n)]))
+                       :stacks {"acme/widget"
+                                [{:number 7 :base-ref "main"
+                                  :layers (vec (for [n (range 1 6)]
+                                                 {:position n :number n :title (str "Layer <" n ">")
+                                                  :state :open :draft false :head-sha "a"}))}]}}})
+        sys (assoc sys :launchers {:scheduled-task (owllie/mock-launcher (fn [_] {:session-url "s"}))})
+        page #(:body (GET sys "/owldesk/stack/acme/widget/7"))
+        buttons #(re-seq #"/owldesk/stack/acme/widget/7/review/(\d)\"" (page))]
+    (review/ensure-defaults! sys)
+    (POST sys "/settings/owldesk" settings-form)
+    (testing "a refusal is said on the owldesk page"
+      (is (str/includes? (:body (POST sys "/owldesk/stacks" "url=https%3A%2F%2Fgithub.com%2Facme%2Fwidget%2Fpull%2F9" {}))
+                         "no stack holding that pull request")))
+    (is (= 404 (:status (GET sys "/owldesk/stack/acme/widget/7"))))
+    (is (= "/owldesk/stack/acme/widget/7"
+           (get-in (POST sys "/owldesk/stacks" "url=https%3A%2F%2Fgithub.com%2Facme%2Fwidget%2Fpull%2F4" {})
+                   [:headers "location"])))
+    (is (= ["4" "5"] (distinct (map second (buttons)))) "the first three are in review")
+    (is (str/includes? (page) "Layer &lt;1&gt;"))
+    (is (= 204 (:status (POST sys "/owldesk/stack/acme/widget/7/review/4" ""))))
+    (is (= ["5"] (distinct (map second (buttons)))))
+    (is (str/includes? (:body (GET sys "/owldesk")) "4 in review"))
+    (is (= 404 (:status (POST sys "/owldesk/stack/acme/widget/8/review/4" ""))))
+    (POST sys "/owldesk/stack/acme/widget/7/remove" "" {})
+    (is (= 404 (:status (GET sys "/owldesk/stack/acme/widget/7"))))))

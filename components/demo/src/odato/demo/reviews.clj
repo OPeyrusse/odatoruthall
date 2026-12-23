@@ -319,7 +319,28 @@
    "acme/widget#351" {:owner "acme" :name "widget" :number 351 :author "linus" :state :open
                       :title "WID-40 Rework the settings surface"}
    "acme/gear#77" {:owner "acme" :name "gear" :number 77 :author "margaret" :state :merged
-                   :title "GER-9 Split the quote builder"}})
+                   :title "GER-9 Split the quote builder"}
+   ;; The layers of the demo's stack, from the bottom up.
+   "acme/widget#430" {:owner "acme" :name "widget" :number 430 :author "ada" :state :merged
+                      :title "WID-95 Name the layout's regions"}
+   "acme/widget#431" {:owner "acme" :name "widget" :number 431 :author "ada" :state :open
+                      :title "WID-95 Measure each region once"}
+   "acme/widget#432" {:owner "acme" :name "widget" :number 432 :author "ada" :state :open
+                      :title "WID-95 Lay out regions side by side"}
+   "acme/widget#433" {:owner "acme" :name "widget" :number 433 :author "ada" :state :open
+                      :title "WID-95 Render only the regions that changed"}
+   "acme/widget#434" {:owner "acme" :name "widget" :number 434 :author "ada" :state :open
+                      :title "WID-95 Animate a region's change"}
+   "acme/widget#435" {:owner "acme" :name "widget" :number 435 :author "ada" :state :open
+                      :title "WID-95 Drop the former layout"}})
+
+(def stack
+  "A stack of pull requests to follow: paste the link of any of them."
+  {:number 3 :base-ref "main"
+   :layers (vec (for [[i n] (map-indexed vector (range 430 436))
+                      :let [pr (get pull-requests (str "acme/widget#" n))]]
+                  {:position (inc i) :number n :title (:title pr) :state (:state pr)
+                   :draft (= 435 n) :head-sha head-sha}))})
 
 (defn seed-branches
   "The results branches a demo installation starts with."
@@ -358,6 +379,7 @@
                   :head-sha head-sha :url (str "https://github.com/" (:owner p) "/" (:name p)
                                                "/pull/" (:number p))}]))
    :branches {"acme/owllie-results" (seed-branches now)}
+   :stacks {"acme/widget" [stack]}
    :review-comments
    {"acme/widget#412"
     [{:id "9001" :author "grace" :path "src/main/java/acme/widget/SnapshotCache.java"

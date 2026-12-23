@@ -564,6 +564,29 @@ query($q: String!, $login: String!, $cursor: String) {
             (recur (inc page) comments)
             {:comments comments :budget (:budget answer)}))))))
 
+(defn- stack-of [c {:keys [number] :as request}]
+  (rest-call c {:method :get :path (str (repo-path request) "/stacks")
+                :query {:pull_request number}}
+             (fn [body _]
+               (let [found (when (sequential? body) body)]
+                 {:stack-number (:number (or (first (filter :open found)) (first found)))}))))
+
+(defn- stack [c {:keys [stack-number] :as request}]
+  (rest-call c {:method :get :path (str (repo-path request) "/stacks/" stack-number)}
+             (fn [body _]
+               {:stack {:number (:number body)
+                        :base-ref (get-in body [:base :ref])
+                        ;; GitHub lists the pull requests from the bottom up.
+                        :layers (vec (map-indexed
+                                      (fn [i pr]
+                                        {:position (inc i)
+                                         :number (:number pr)
+                                         :title (:title pr)
+                                         :state (pull-request-state pr)
+                                         :draft (boolean (:draft pr))
+                                         :head-sha (get-in pr [:head :sha])})
+                                      (:pull_requests body)))}})))
+
 (defn- delete-branch [c {:keys [branch] :as request}]
   (let [answer (rest-call c {:method :delete
                              :path (str (repo-path request) "/git/refs/heads/" branch)}
@@ -602,6 +625,8 @@ query($q: String!, $login: String!, $cursor: String) {
   (-blob [this request] (blob this request))
   (-delete-branch [this request] (delete-branch this request))
   (-review-comments [this request] (review-comments this request))
+  (-stack-of [this request] (stack-of this request))
+  (-stack [this request] (stack this request))
 
   protocol/GithubAssignees
   (-assigned-pull-requests [this request] (assigned-pull-requests this request))

@@ -4,7 +4,8 @@
   The interface is server-rendered HTML made dynamic with Datastar: the server
   already owns the snapshot and the worklog, so it renders them and pushes the
   changes. Each dashboard has one fragment — `#gitdesk`, `#gitdesk-my-work`, `#gitdesk-aging`,
-  `#gitdesk-member`, `#worklog`, `#worklog-day`, `#owldesk`, `#owldesk-review` — which a collection cycle or a day scan patches in place as
+  `#gitdesk-member`, `#worklog`, `#worklog-day`, `#owldesk`, `#owldesk-review`,
+  `#owldesk-stack` — which a collection cycle or a day scan patches in place as
   its sources land."
   (:require [hiccup2.core :as h]
             [odato.time.interface :as t]
@@ -93,6 +94,11 @@
                            (owldesk/launch-outcome outcome)
                            (owldesk/body sys {:outcome outcome})]))))
 
+(defn stack-page [sys stack]
+  (document (layout/page sys {:title (str "stack " (:number stack)) :section :owldesk}
+                         [:div {:data-on-load (str "@get('/sse/owldesk/stack/" (:id stack) "')")}
+                          (owldesk/stack-page sys stack)])))
+
 (defn review-page
   "One review. `outcomes` holds what asking for another run of its pull
   request answered (`:launch`) and what sending its remarks answered
@@ -154,6 +160,7 @@
 (defn worklog-fragment [sys] (render (worklog/body sys)))
 (defn day-fragment [sys day] (render (worklog/day-page sys day)))
 (defn owldesk-fragment [sys] (render (owldesk/body sys {})))
+(defn stack-fragment [sys stack] (render (owldesk/stack-page sys stack)))
 (defn launch-outcome-fragment [outcome] (render (owldesk/launch-outcome outcome)))
 (defn review-fragment [sys review step] (render (owldesk/review-page sys review {:step step})))
 (defn remarks-outcome-fragment [outcome] (render (owldesk/remarks-outcome outcome)))

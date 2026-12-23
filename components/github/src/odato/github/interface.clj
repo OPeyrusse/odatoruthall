@@ -102,6 +102,20 @@
   [c request]
   (protocol/-review-comments c request))
 
+(defn stack-of
+  "`{:owner :name :number}` → `{:stack-number n}`, the number of the stack
+  holding that pull request, nil when none does; or a failure."
+  [c request]
+  (protocol/-stack-of c request))
+
+(defn stack
+  "`{:owner :name :stack-number}` → `{:stack {:number :base-ref :layers
+  [{:position :number :title :state :draft :head-sha}]}}`, the layers from the
+  bottom up, `:state` being `:open`, `:closed` or `:merged`; or a failure,
+  `:not-found` once the stack is dissolved."
+  [c request]
+  (protocol/-stack c request))
+
 (defn delete-branch
   "`{:owner :name :branch}` → `{:deleted true}` or a failure. A branch already
   gone counts as deleted."
@@ -147,6 +161,11 @@
   "Moves a branch of a mock client, as a running review does."
   [c repository branch files]
   (mock/write-branch! c repository branch files))
+
+(defn mock-set-stacks!
+  "Replaces the stacks of a repository of a mock client."
+  [c repository stacks]
+  (mock/set-stacks! c repository stacks))
 
 (defn mock-branch-files [c repository branch]
   (mock/branch-files c repository branch))

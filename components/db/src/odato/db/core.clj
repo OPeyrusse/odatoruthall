@@ -49,7 +49,10 @@
    ;; Owllie, and the reviewers' comments dismissed as candidate misses.
    :remark/id                 {:db/unique :db.unique/identity}
    :tuning-launch/run-id      {:db/unique :db.unique/identity}
-   :dismissed-comment/id      {:db/unique :db.unique/identity}})
+   :dismissed-comment/id      {:db/unique :db.unique/identity}
+
+   ;; Stacks — those the operator follows, with the layers last read.
+   :stack/id                  {:db/unique :db.unique/identity}})
 
 (def volatile-schema
   "What dies with the process."
@@ -92,6 +95,8 @@
    :review-run/id             {:db/unique :db.unique/identity}
    :review-removed/run-id     {:db/unique :db.unique/identity}
    :review-pr/ident           {:db/unique :db.unique/identity}
+   ;; Why the last review asked for from a stack's layer was refused.
+   :stack-refusal/id          {:db/unique :db.unique/identity}
 
    ;; What the tuning branches say, the pull requests they opened on Owllie,
    ;; and the reviewers' comments of the pull requests reviewed.
