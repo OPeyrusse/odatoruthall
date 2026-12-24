@@ -1,6 +1,7 @@
 (ns odato.ui.owldesk
   "What owldesk shows the operator: every review grouped by pull request and
-  the way to ask for one; one review in full, while it runs and once it is
+  the way to ask for one; the stacks of pull requests and each one's layers;
+  one review in full, while it runs and once it is
   done; the review settings; and the cleanup of old results.
 
   Everything about a run is read from its results branch; the pages only say
@@ -35,6 +36,8 @@
 (defn tuning-href
   ([run-id] (str "/owldesk/tuning/" run-id))
   ([run-id step] (str "/owldesk/tuning/" run-id "/" step)))
+
+(defn stack-href [stack] (str "/owldesk/stack/" (:id stack)))
 
 (defn- query-string [params]
   (str/join "&" (for [[k v] params]
@@ -114,7 +117,11 @@
    :already-reviewing "A review of that pull request is already starting or running."
    :fire-limit-reached "The scheduled task has taken all the reviews it accepts this hour."
    :pull-request-not-found "GitHub does not show that pull request."
-   :no-such-review "That review is gone: ask for one from the list."})
+   :no-such-review "That review is gone: ask for one from the list."
+   :pull-request-not-stacked "GitHub shows no stack holding that pull request."
+   :stack-unreadable "GitHub did not answer: the stack could not be read."
+   :no-such-layer "That pull request is no longer in the stack."
+   :layer-not-open "That pull request is no longer open."})
 
 (defn- readiness
   "What would refuse a review before the operator types anything."
@@ -169,7 +176,20 @@
       [:p {:class parts/faint}
        (if-let [{:keys [owner name]} (:results-repository in-force)]
          (str "Results go to " owner "/" name ", on a branch review/<owner>/<repo>/<number>/<run id>.")
-         "Results go to the results repository set in the settings.")]]]))
+         "Results go to the results repository set in the settings.")]]
+     ;; A plain post: the answer is the stack's page, or this one saying why
+     ;; the stack could not be added.
+     [:form {:method "post" :action "/owldesk/stacks"
+             :class (str "flex flex-col gap-3 p-4 " separated)}
+      [:div {:class "flex flex-wrap items-end gap-3"}
+       [:label {:class "flex min-w-0 flex-[999_1_24rem] flex-col gap-1"}
+        [:span {:class "text-sm font-medium"} "Stack"]
+        [:input {:class (str parts/input " font-mono") :type "url" :name "url" :required true
+                 :placeholder "Link to any pull request of the stack"}]]
+       [:button {:class parts/primary-button :type "submit"} "Follow the stack"]]
+      [:p {:class parts/faint}
+       (str "Owllie reviews its first " review/first-layers
+            " open pull requests, from the bottom; the next ones wait for you.")]]]))
 
 ;; ------------------------------------------------------------------ the list
 
@@ -251,6 +271,117 @@
          repository]
         [:ul (map #(pull-request-row sys %) gs)]])]))
 
+;; ---------------------------------------------------------------- the stacks
+
+(defn- stack-label [{:keys [repository number]}]
+  (str (:owner repository) "/" (:name repository) " · stack " number))
+
+(defn- stack-title
+  "GitHub gives a stack no title: its lowest open layer's stands for it."
+  [{:keys [layers] :as stack}]
+  (or (:title (or (first (filter #(= :open (:state %)) layers)) (last layers)))
+      (stack-label stack)))
+
+(defn- stack-progress [{:keys [layers]}]
+  (str (count (filter :reviewed? layers)) "/" (count layers) " reviewed"))
+
+(defn- stack-reading-chip [{:keys [reading]}]
+  (case reading
+    :failed (parts/chip "last reading failed" :amber)
+    :gone (parts/chip "no longer on GitHub" :red)
+    nil))
+
+(defn- remove-stack-button [stack]
+  (bin-button (str (stack-href stack) "/remove") "Stop following this stack"
+              "Stop following this stack? The reviews of its pull requests stay."))
+
+(defn- stacks-card [stacks]
+  [:section {:class parts/card}
+   [:div {:class parts/card-heading}
+    [:h2 {:class parts/heading-text} "Stacks"]
+    [:span {:class parts/faint} (plural (count stacks) "stack")]]
+   [:ul
+    (for [s stacks]
+      [:li {:class (str "flex flex-wrap items-center gap-x-3 gap-y-1 px-4 py-3 text-sm " separated)}
+       [:a {:href (stack-href s)
+            :class "font-medium text-slate-900 hover:underline dark:text-slate-100"}
+        (stack-title s)]
+       [:span {:class parts/faint} (stack-label s)]
+       [:span {:class parts/muted} (stack-progress s)]
+       (when-let [n (seq (filter :in-review? (:layers s)))]
+         (parts/chip (str (count n) " in review") :sky))
+       (stack-reading-chip s)
+       (remove-stack-button s)])]])
+
+(defn- layer-state-chip [{:keys [state draft]}]
+  (case state
+    :merged (parts/chip "merged" :violet)
+    :closed (parts/chip "closed" :red)
+    (if draft (parts/chip "draft" :neutral) (parts/chip "open" :green))))
+
+(defn- layer-row [sys stack blocker {:keys [position number title pull-request review] :as layer}]
+  [:li {:class (str "flex flex-wrap items-center gap-3 px-4 py-3 " separated)}
+   [:span {:class (str parts/faint " w-5 text-right font-mono")} position]
+   [:div {:class "flex min-w-0 flex-[1_1_16rem] flex-col gap-1"}
+    [:div {:class "flex flex-wrap items-center gap-x-2 gap-y-1"}
+     [:a {:href (pr-url pull-request) :target "_blank" :rel "noreferrer"
+          :class "font-medium text-slate-900 hover:underline dark:text-slate-100"}
+      (or title (pr-label pull-request))]
+     [:span {:class parts/faint} (str "#" number)]
+     (layer-state-chip layer)
+     (when (:new? layer) (parts/chip "new" :sky))
+     (when (:outdated? layer) (parts/chip "changed since its review" :amber))]
+    [:div {:class "flex flex-wrap items-center gap-x-3 gap-y-1 text-sm"}
+     (if review
+       (list (state-chip review)
+             [:a {:href (review-href (:run-id review)) :class "underline"} "Open the review"]
+             [:span {:class parts/muted} "asked " (parts/relative-time (now sys) (:asked-at review))]
+             (headline review))
+       [:span {:class parts/muted} "not reviewed"])]
+    (when-let [refusal (:refusal layer)]
+      [:p {:class "text-sm text-red-700 dark:text-red-300"}
+       "Review refused. " (get refusal-text refusal (parts/humanise refusal))])]
+   (when (and (= :open (:state layer)) (not (:in-review? layer)))
+     (let [action (str (stack-href stack) "/review/" number)]
+       [:form {:method "post" :action action :data-on-submit (str "@post('" action "')")}
+        [:button {:type "submit" :disabled (some? blocker) :title blocker
+                  :class (if review parts/button parts/primary-button)}
+         (if review "Review again" "Review")]]))])
+
+(defn stack-page
+  "One stack: its layers from the bottom up, where each one's review stands,
+  and the way to ask for the next."
+  [sys {:keys [repository number base-ref layers read-at] :as stack}]
+  (let [blocker (readiness sys)]
+    [:div {:id "owldesk-stack" :class "flex flex-col gap-4"}
+     [:section {:class parts/card}
+      [:div {:class "flex flex-col gap-2 px-4 py-4"}
+       [:div {:class "flex flex-wrap items-center gap-2"}
+        (parts/back-link "/owldesk")
+        [:span {:class parts/muted} (str (:owner repository) "/" (:name repository))]
+        (remove-stack-button stack)]
+       [:h1 {:class "text-xl font-semibold"} (stack-title stack)]
+       [:div {:class "flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-slate-500 dark:text-slate-400"}
+        [:span (str "stack " number)]
+        (when base-ref [:span "onto " [:span {:class "font-mono text-xs"} base-ref]])
+        [:span (stack-progress stack)]
+        [:span "read " (parts/relative-time (now sys) read-at)]
+        (stack-reading-chip stack)]
+       (let [action (str (stack-href stack) "/refresh")
+             usable (access/usable? sys :github)]
+         [:form {:method "post" :action action :data-on-submit (str "@post('" action "')")}
+          [:button {:type "submit" :class parts/button :disabled (not usable)
+                    :title (if usable
+                             "Reads the stack again from GitHub, to find the pull requests added to it"
+                             (:github-unavailable refusal-text))}
+           "Refresh the stack"]])]]
+     (when blocker (notice :warn blocker))
+     [:section {:class parts/card}
+      [:div {:class parts/card-heading}
+       [:h2 {:class parts/heading-text} "Pull requests, from the bottom up"]
+       [:span {:class parts/faint} (plural (count layers) "pull request")]]
+      [:ol (map #(layer-row sys stack blocker %) layers)]]]))
+
 (declare tuning-chip pull-request-chips)
 
 (defn- tuning-row
@@ -317,14 +448,16 @@
         "Read the branches now"]]]]))
 
 (defn body
-  "The way to ask for a review; the reviews of pull requests; the tunings of
-  Owllie, apart. A panel with nothing to list is not shown."
+  "The way to ask for a review; the stacks followed; the reviews of pull
+  requests; the tunings of Owllie, apart. A panel with nothing to list is not shown."
   [sys {:keys [outcome]}]
   (let [groups (review/by-pull-request sys)
         tunings (review/tunings sys)
+        stacks (review/stacks sys)
         reading (:reading (review/last-read sys))]
     [:div {:id "owldesk" :class "flex flex-col gap-4"}
      (launch-card sys outcome)
+     (when (seq stacks) (stacks-card stacks))
      (when (seq groups) (reviews-card sys groups reading))
      (when (seq tunings) (tunings-card sys tunings reading))
      (reading-line sys reading)]))

@@ -303,3 +303,29 @@
       (is (= :credential-rejected
              (:failure (:answer (answering 401 {:message "Bad credentials"}
                                            #(github/add-assignee % pr)))))))))
+
+(deftest a-stack-is-found-from-a-pull-request-and-read-from-the-bottom-up
+  (let [asked (atom [])
+        route (fn [path query]
+                (swap! asked conj [path query])
+                (case path
+                  "/repos/acme/widget/stacks"
+                  [200 (if (= "pull_request=12" query) [{:number 3 :open true}] [])]
+                  "/repos/acme/widget/stacks/3"
+                  [200 {:number 3 :base {:ref "main"}
+                        :pull_requests [{:number 11 :title "One" :state "closed" :draft false
+                                         :merged_at "2026-09-14T08:00:00Z" :head {:sha "a"}}
+                                        {:number 12 :title "Two" :state "open" :draft true
+                                         :merged_at nil :head {:sha "b"}}]}]
+                  nil))
+        repository {:owner "acme" :name "widget"}]
+    (serving route
+             (fn [client]
+               (is (= 3 (:stack-number (github/stack-of client (assoc repository :number 12)))))
+               (is (= [nil nil] ((juxt :stack-number :failure)
+                                 (github/stack-of client (assoc repository :number 40)))))
+               (is (= {:number 3 :base-ref "main"
+                       :layers [{:position 1 :number 11 :title "One" :state :merged :draft false :head-sha "a"}
+                                {:position 2 :number 12 :title "Two" :state :open :draft true :head-sha "b"}]}
+                      (:stack (github/stack client (assoc repository :stack-number 3)))))
+               (is (= :not-found (:failure (github/stack client (assoc repository :stack-number 4)))))))))

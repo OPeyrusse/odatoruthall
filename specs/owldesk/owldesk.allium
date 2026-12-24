@@ -2,7 +2,8 @@
 --
 -- owldesk — what the operator sees of the reviews: every pull request
 -- reviewed, with its latest run and how many it had, and apart from them the
--- tunings of Owllie the operator's remarks led to; one run in full, while
+-- tunings of Owllie the operator's remarks led to and the stacks of pull
+-- requests they follow; one stack, layer by layer; one run in full, while
 -- it runs and once it is done, among the runs of its pull request, with the
 -- remarks the operator writes on it for Owllie; one tuning in full, from the
 -- remarks sent to the pull request on Owllie's rules; and the
@@ -12,6 +13,7 @@ use "../shared/access.allium" as access
 use "../shared/config.allium" as settings
 use "./review.allium" as review
 use "./tuning.allium" as tuning
+use "./stack.allium" as stacks
 
 ------------------------------------------------------------
 -- Surfaces
@@ -19,11 +21,12 @@ use "./tuning.allium" as tuning
 
 surface Reviews {
     -- Every review the installation knows of, and the way to ask for one;
-    -- below, apart, every tuning of Owllie.
+    -- apart, the stacks the operator follows, and every tuning of Owllie.
     facing operator: access/Operator
 
     let reviews = review/Reviews
     let tunings = tuning/Tunings
+    let followed = stacks/Stacks
     let recent = review/ReviewLaunches where fired_at + 1.hours > now
 
     exposes:
@@ -64,9 +67,18 @@ surface Reviews {
             each.is_stalled
             each.is_failed
             each.never_started
+        for each in followed:
+            each.reference
+            each.base_ref
+            each.reading
+            each.layers.count
+            each.open_layers.count
 
     provides:
         OperatorRequestsReview(String, String?)
+        stacks/OperatorAddsStack(String)
+        for each in followed:
+            stacks/OperatorRemovesStack(each)
         for each in reviews where not is_active:
             OperatorRemovesReview(each)
         for each in tunings where not is_active:
@@ -74,6 +86,7 @@ surface Reviews {
 
     related:
         ReviewPage(reviews)
+        StackPage(followed)
         TuningPage(tunings)
         ReviewSettingsPanel
 
@@ -99,9 +112,16 @@ surface Reviews {
         -- listed among the reviews, and one not in flight can be deleted from
         -- its line.
 
+    @guarantee StacksApart
+        -- The stacks are listed in a panel of their own, above the reviews,
+        -- the most recently added first: each with its repository, the title
+        -- of its lowest open layer, how many layers it has and how many of
+        -- them are reviewed. The reviews of its layers are also listed among
+        -- the reviews, like any other. Adding a stack opens its page.
+
     @guarantee NoEmptyPanel
         -- A panel with nothing to list is not shown: no review, no reviews
-        -- panel; no tuning, no tunings panel. When the branches were last
+        -- panel; no stack, no stacks panel; no tuning, no tunings panel. When the branches were last
         -- read, whether that failed, and the way to read them now are said
         -- below the panels, whether there is one or not.
 
@@ -113,6 +133,74 @@ surface Reviews {
     @guarantee TheListFollowsTheRuns
         -- While a review is in flight the list updates itself as the branch
         -- moves, without being reloaded.
+}
+
+surface StackPage {
+    -- One stack, layer by layer, and the way to review the next ones.
+    facing operator: access/Operator
+
+    context subject: stacks/Stack
+
+    let reviewed = review/Reviews where pull_request in subject.layers -> pull_request
+
+    exposes:
+        operator.account_login
+        subject.reference
+        subject.base_ref
+        subject.reading
+        subject.read_at
+        for layer in subject.layers:
+            layer.pull_request
+            layer.position
+            layer.title
+            layer.state
+            layer.is_draft
+            layer.latest_review
+            layer.is_reviewed
+            layer.is_in_review
+            layer.is_outdated
+            layer.is_new
+
+    provides:
+        for layer in subject.layers where is_open and not is_in_review:
+            stacks/OperatorReviewsLayer(layer)
+        stacks/OperatorRefreshesStack(subject)
+        stacks/OperatorRemovesStack(subject)
+
+    related:
+        ReviewPage(reviewed)
+
+    @guarantee LayersFromTheBottomUp
+        -- The layers are listed in the stack's order, the bottom one first:
+        -- each with its title, a link to its pull request, whether that is
+        -- open, a draft, closed or merged, and its latest review -- where it
+        -- stands, what it found, and the way to its page -- or that it has
+        -- none.
+
+    @guarantee OneClickOneReview
+        -- Every open layer with no review in flight has its own button,
+        -- which asks for a review of that layer alone. While nothing could
+        -- launch a review, the page says why before the operator clicks.
+
+    @guarantee RefusalsAreSaid
+        -- A review refused, on a click or among the first ones launched when
+        -- the stack was added, is said with its reason and its layer. The
+        -- layer keeps its button.
+
+    @guarantee OutdatedReviewsAreMarked
+        -- A layer whose pull request moved since its latest review is marked
+        -- as such. Nothing is launched for it.
+
+    @guarantee TheStackCanBeRefreshed
+        -- One button reads the stack again from GitHub at once, to find the
+        -- pull requests added to it. Those not there when the stack was
+        -- added are marked as new until a review of them is asked for, with
+        -- the same button as any other layer; none is launched on its own.
+
+    @guarantee TheStackFollowsItsReviews
+        -- The page updates itself as its reviews move and as the stack is
+        -- read again. It says when the stack was last read, and whether that
+        -- failed or GitHub no longer has the stack.
 }
 
 surface ReviewPage {

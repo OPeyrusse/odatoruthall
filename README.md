@@ -18,7 +18,9 @@ Three applications, one server, one operator:
   paste a pull request link, follow the run while it goes, then read its
   summary and each review agent's findings, and mark them relevant or false
   positives. A pull request can be run again from its review page, which
-  picks any of its runs and opens on the latest. Each run writes to its own
+  picks any of its runs and opens on the latest. A GitHub stack is followed
+  from the link of any of its pull requests: its first three open ones are
+  reviewed at once, the next ones on a click. Each run writes to its own
   branch of a results repository; the installation reads it back from there.
 
 `specs/` is the primary artefact. The `.allium` files say what the installation

@@ -1,0 +1,380 @@
+-- allium: 3
+--
+-- Stacks — pull requests stacked on one another on GitHub, reviewed from the
+-- bottom up, as the operator gets to them.
+--
+-- The operator pastes the link to any pull request of a stack. The
+-- installation asks GitHub which stack it belongs to, keeps the stack, and
+-- asks Owllie for a review of its lowest open pull requests -- the first
+-- three. It then waits: every further review is asked for by the operator,
+-- one pull request at a time, from the stack's listing.
+--
+-- A stack is GitHub's own: its layers and their order are what GitHub says
+-- they are, never guessed from branch names. A review of a layer is a review
+-- like any other (review.allium): it is launched, refused, followed, judged
+-- and removed the same way, and it is found from the layer by its pull
+-- request, whether it was asked for from the stack or not.
+--
+-- Three promises hold:
+--
+--   * a stack launches reviews on its own once, when it is first added; a
+--     layer added to it later, or pushed to later, waits for the operator;
+--   * a reading that fails, or a stack GitHub no longer knows, leaves the
+--     layers last read on screen, and says so;
+--   * nothing here writes to the stack or to its pull requests.
+
+use "../shared/access.allium" as access
+use "../shared/config.allium" as settings
+use "./review.allium" as review
+
+------------------------------------------------------------
+-- Enumerations
+------------------------------------------------------------
+
+enum LayerState { open | closed | merged }
+
+enum StackRefusal {
+    invalid_pull_request_url
+    | github_unavailable        -- no valid GitHub credential
+    | pull_request_not_stacked  -- GitHub shows no stack holding it
+    | stack_unreadable          -- GitHub did not answer
+}
+
+enum StackReading {
+    current         -- the last reading succeeded
+    | failed        -- the last reading failed: the layers are older
+    | gone          -- GitHub no longer has the stack
+}
+
+------------------------------------------------------------
+-- Value Types
+------------------------------------------------------------
+
+value StackReference {
+    repository: settings/RepositoryReference
+    number: Integer             -- the stack's own number, not a pull request's
+}
+
+value LayerFacts {
+    -- One pull request of a stack, as GitHub reports it.
+    pull_request: review/PullRequestReference
+    position: Integer           -- 1 at the bottom of the stack
+    title: String
+    state: LayerState
+    is_draft: Boolean
+    head_sha: String
+}
+
+------------------------------------------------------------
+-- External Entities
+------------------------------------------------------------
+
+external entity StackLookup {
+    -- What GitHub answers when asked for the stack holding a pull request.
+    pull_request: review/PullRequestReference
+    readable: Boolean
+    reference: StackReference?      -- null when no stack holds it
+    base_ref: String?               -- the branch the whole stack targets
+    layers: List<LayerFacts>        -- from the bottom up
+}
+
+external entity StackAnswer {
+    -- What GitHub answers when a stack already known is read again.
+    stack: Stack
+    readable: Boolean
+    found: Boolean
+    base_ref: String?
+    layers: List<LayerFacts>
+}
+
+------------------------------------------------------------
+-- Entities
+------------------------------------------------------------
+
+entity Stack {
+    -- A stack the operator added. It is kept across a restart, with the
+    -- layers last read, until the operator removes it.
+    reference: StackReference
+    base_ref: String?
+    reading: StackReading
+    read_at: Timestamp
+    added_at: Timestamp
+
+    layers: StackLayer with stack = this
+    open_layers: layers where state = open
+
+    has_open_layers: open_layers.count > 0
+    is_due: reading != gone
+        and has_open_layers
+        and read_at + config.read_interval <= now
+}
+
+entity StackLayer {
+    stack: Stack
+    pull_request: review/PullRequestReference
+    position: Integer
+    title: String
+    state: LayerState
+    is_draft: Boolean
+    head_sha: String
+    found_at: Timestamp         -- when a reading first showed it in the stack
+
+    -- The most recent review of the pull request, wherever it was asked for.
+    latest_review: latest_review_of(pull_request)
+
+    is_open: state = open
+    is_reviewed: latest_review != null and latest_review.is_done
+    is_in_review: latest_review != null and latest_review.is_active
+
+    -- It joined the stack after the operator added it, and no review of it
+    -- was asked for yet.
+    is_new: found_at > stack.added_at and latest_review = null
+
+    -- The pull request moved since the commit its latest review read. A
+    -- rebase moves it too, as when a layer below is merged.
+    is_outdated: is_reviewed
+        and latest_review.run.head_sha != null
+        and latest_review.run.head_sha != head_sha
+}
+
+------------------------------------------------------------
+-- Config
+------------------------------------------------------------
+
+config {
+    -- How many layers, from the bottom, are reviewed without being asked for.
+    first_layers: Integer = 3
+    -- How often a stack with an open layer is read again.
+    read_interval: Duration = 1.hours
+}
+
+------------------------------------------------------------
+-- Rules -- adding a stack
+------------------------------------------------------------
+
+rule OperatorAddsStack {
+    when: OperatorAddsStack(url)
+    let github_access = access/Connection{service: github}
+    let pull_request = review/pull_request_of(url)
+    requires: pull_request != null
+    requires: github_access.is_usable
+    ensures: StackLookupRequested(pull_request: pull_request)
+}
+
+rule StackLinkRefused {
+    when: OperatorAddsStack(url)
+    let github_access = access/Connection{service: github}
+    let pull_request = review/pull_request_of(url)
+    requires: pull_request = null or not github_access.is_usable
+    ensures:
+        if pull_request = null:
+            StackRejected(reason: invalid_pull_request_url)
+        else:
+            StackRejected(reason: github_unavailable)
+
+    @guidance
+        -- GitHub documents no link to a stack itself: the link is that of
+        -- any pull request of the stack, whichever its position.
+}
+
+rule StackAdded {
+    when: StackLookedUp(lookup)
+    requires: lookup.readable and lookup.reference != null
+    requires: not exists Stack{reference: lookup.reference}
+    ensures:
+        let stack = Stack.created(
+            reference: lookup.reference,
+            base_ref: lookup.base_ref,
+            reading: current,
+            read_at: now,
+            added_at: now)
+        for facts in lookup.layers:
+            StackLayer.created(
+                stack: stack,
+                pull_request: facts.pull_request,
+                position: facts.position,
+                title: facts.title,
+                state: facts.state,
+                is_draft: facts.is_draft,
+                head_sha: facts.head_sha,
+                found_at: now)
+        FirstReviewsRequested(stack: stack)
+}
+
+rule KnownStackAddedAgain {
+    when: StackLookedUp(lookup)
+    let stack = Stack{reference: lookup.reference}
+    requires: lookup.readable and lookup.reference != null
+    requires: exists stack
+    ensures: StackReadRequested(stack: stack)
+
+    @guidance
+        -- The operator is taken to the stack already there, which is read
+        -- again. No review is launched.
+}
+
+rule StackNotFound {
+    when: StackLookedUp(lookup)
+    requires: not lookup.readable or lookup.reference = null
+    ensures:
+        if not lookup.readable:
+            StackRejected(reason: stack_unreadable)
+        else:
+            StackRejected(reason: pull_request_not_stacked)
+
+    @guidance
+        -- A refused stack records nothing and launches nothing. A pull
+        -- request that is in no stack can still be reviewed on its own.
+}
+
+------------------------------------------------------------
+-- Rules -- reviewing the layers
+------------------------------------------------------------
+
+rule FirstLayersReviewed {
+    when: FirstReviewsRequested(stack)
+    ensures:
+        for layer in stack.layers where is_open:
+            if open_rank(layer) <= config.first_layers and not layer.is_reviewed and not layer.is_in_review:
+                review/LaunchRequested(
+                    url: review/pull_request_url(layer.pull_request),
+                    brain_ref: null)
+
+    @guidance
+        -- The open rank of a layer counts the open layers from the bottom,
+        -- itself included: merged and closed layers are passed over, drafts
+        -- are not. A layer among the first ones that is already reviewed, or
+        -- being reviewed, is not reviewed again, and no layer further up
+        -- takes its place. The reviews are asked for from the bottom up and
+        -- run side by side: none waits for the one below it to end. Each is
+        -- checked and refused like any other launch, the hour's limit
+        -- included; a refusal stops neither the others nor the adding of
+        -- the stack.
+}
+
+rule OperatorReviewsLayer {
+    when: OperatorReviewsLayer(layer)
+    requires: layer.is_open
+    requires: not layer.is_in_review
+    ensures:
+        review/LaunchRequested(
+            url: review/pull_request_url(layer.pull_request),
+            brain_ref: null)
+
+    @guidance
+        -- One click, one review, of that layer alone, with the brain ref of
+        -- the settings. Any open layer can be chosen, in any order, and one
+        -- already reviewed can be reviewed again.
+}
+
+------------------------------------------------------------
+-- Rules -- following the stack
+------------------------------------------------------------
+
+rule StackReadDue {
+    when: stack: Stack.is_due
+    ensures: StackReadRequested(stack: stack)
+
+    @guidance
+        -- Reading the branches now (owldesk.allium) and opening the stack's
+        -- page also ask for a reading. Nothing is read while the GitHub
+        -- budget is spent. A stack with no open layer is no longer read on
+        -- its own.
+}
+
+rule OperatorRefreshesStack {
+    when: OperatorRefreshesStack(stack)
+    let github_access = access/Connection{service: github}
+    requires: github_access.is_usable
+    ensures: StackReadRequested(stack: stack)
+
+    @guidance
+        -- The stack is read at once, whenever it was last read, and also when
+        -- GitHub no longer had it.
+}
+
+rule StackRead {
+    when: StackReadAnswered(answer)
+    let stack = answer.stack
+    requires: answer.readable and answer.found
+    ensures:
+        stack.base_ref = answer.base_ref
+        stack.reading = current
+        stack.read_at = now
+        for layer in stack.layers:
+            not exists layer
+        for facts in answer.layers:
+            StackLayer.created(
+                stack: stack,
+                pull_request: facts.pull_request,
+                position: facts.position,
+                title: facts.title,
+                state: facts.state,
+                is_draft: facts.is_draft,
+                head_sha: facts.head_sha,
+                found_at: first_found_at(stack, facts.pull_request) ?? now)
+
+    @guidance
+        -- The layers become those GitHub gives, in its order: one added
+        -- appears, one taken out goes, one moved changes place. A layer
+        -- already there keeps when it was first found. No review is
+        -- launched, and none is removed: the review of a pull request that
+        -- left the stack stays among the reviews.
+}
+
+rule StackReadFailed {
+    when: StackReadAnswered(answer)
+    let stack = answer.stack
+    requires: not answer.readable or not answer.found
+    ensures:
+        stack.read_at = now
+        if not answer.readable:
+            stack.reading = failed
+        else:
+            stack.reading = gone
+}
+
+rule OperatorRemovesStack {
+    when: OperatorRemovesStack(stack)
+    ensures:
+        for layer in stack.layers:
+            not exists layer
+        not exists stack
+
+    @guidance
+        -- Only the listing goes: the reviews of its pull requests, their
+        -- branches and the stack on GitHub are left as they are.
+}
+
+------------------------------------------------------------
+-- Invariants
+------------------------------------------------------------
+
+invariant OneStackPerReference {
+    for a in Stacks:
+        for b in Stacks:
+            a != b implies a.reference != b.reference
+}
+
+------------------------------------------------------------
+-- Surfaces -- the integration
+------------------------------------------------------------
+
+surface StackIntegration {
+    facing gateway: access/GithubGateway
+
+    exposes:
+        gateway.budget_remaining
+        for stack in Stacks:
+            stack.reference
+
+    provides:
+        for lookup in StackLookups:
+            StackLookedUp(lookup)
+        for answer in StackAnswers:
+            StackReadAnswered(answer)
+
+    @guarantee ReadOnly
+        -- Stacks are read with the operator's GitHub credential, which needs
+        -- no more than to read pull requests.
+}

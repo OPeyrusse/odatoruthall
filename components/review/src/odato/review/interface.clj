@@ -21,6 +21,7 @@
             [odato.review.diff :as diff]
             [odato.review.results :as results]
             [odato.review.settings :as settings]
+            [odato.review.stack :as stack]
             [odato.review.tuning :as tuning]))
 
 (def timing core/timing)
@@ -109,10 +110,12 @@
 
 (defn tick!
   "Called every so often by the scheduler: reads the results branches when
-  they are due, and the tunings' pull requests while they are open."
+  they are due, the tunings' pull requests while they are open, and the
+  stacks that are due."
   [sys]
   (core/tick! sys (tuning/active? sys))
-  (tuning/refresh-pull-requests! sys))
+  (tuning/refresh-pull-requests! sys)
+  (stack/refresh! sys))
 
 (defn read-soon! [sys] (core/read-soon! sys))
 
@@ -133,10 +136,11 @@
 
 (defn read-now!
   "What the operator's \"read now\" asks, on this thread: the results
-  branches, then the states of the pull requests reviewed, even those read
-  within the hour."
+  branches, then the states of the pull requests reviewed and the stacks,
+  even those read within the hour."
   [sys]
-  (core/read-all! sys {:force? true}))
+  (core/read-all! sys {:force? true})
+  (stack/refresh! sys {:force? true}))
 
 (defn pull-request-state
   "What GitHub last said of a reviewed pull request: `{:state
@@ -144,6 +148,48 @@
   branches, at most once an hour, and never again once merged."
   [sys pull-request]
   (core/pull-request-state sys pull-request))
+
+;; ------------------------------------------------------------------- stacks
+
+(def first-layers stack/first-layers)
+
+(defn stacks
+  "Every stack followed, the most recently added first: `{:id :repository
+  :number :base-ref :reading :read-at :added-at :layers}`, `:reading` being
+  `:current`, `:failed` or `:gone`. Each layer, from the bottom up, is
+  `{:position :number :pull-request :title :state :draft :head-sha :review
+  :reviewed? :in-review? :outdated? :new? :refusal}`, `:review` the latest of its
+  pull request and `:refusal` why the last one asked for here was refused."
+  [sys]
+  (stack/stacks sys))
+
+(defn stack [sys id] (stack/stack sys id))
+
+(defn add-stack!
+  "OperatorAddsStack, from the link of any pull request of the stack: `{:ok
+  true :id ...}` or `{:ok false :refusal ...}`. Its first open layers are
+  reviewed at once, unless the stack was already there."
+  [sys url]
+  (stack/add! sys url))
+
+(defn review-layer!
+  "Asks for a review of the pull request `number` of a stack: answers as
+  `launch!` does."
+  [sys id number]
+  (stack/review-layer! sys id number))
+
+(defn remove-stack!
+  "Forgets a stack. The reviews of its pull requests stay."
+  [sys id]
+  (stack/remove! sys id))
+
+(defn refresh-stack!
+  "OperatorRefreshesStack: reads the stack again now, on this thread. Launches
+  nothing."
+  [sys id]
+  (stack/read! sys id))
+
+(defn read-stack-soon! [sys id] (stack/read-soon! sys id))
 
 ;; ----------------------------------------------------------------- findings
 

@@ -55,7 +55,8 @@ dependency order — producers before consumers.
 | `specs/worklog/timesheet.allium` | Surfaces: the five-day window with its totals, one day in detail with its loose ends, the persistence guarantee | all three |
 | `specs/owldesk/review.allium` | Automated reviews run by Owllie: the review settings and the results repository check, launching a review, reading its results branch, the derived state of a review, judging findings, cleanup | `access`, `config` |
 | `specs/owldesk/tuning.allium` | The operator's remarks on a review for Owllie: drafting, editing and sending them in one batch, the tuning run read from its own branch, its pull request on Owllie's rules and merging it | `access`, `config`, `review` |
-| `specs/owldesk/owldesk.allium` | Surfaces: every review grouped by pull request, one review in full with its remarks section, one tuning in full, the review settings panel | `access`, `config`, `review`, `tuning` |
+| `specs/owldesk/stack.allium` | Stacks of pull requests: adding one from the link of any of its pull requests, reviewing its first layers, then one layer at a time on the operator's word, reading it again from GitHub | `access`, `config`, `review` |
+| `specs/owldesk/owldesk.allium` | Surfaces: every review grouped by pull request, one stack layer by layer, one review in full with its remarks section, one tuning in full, the review settings panel | `access`, `config`, `review`, `tuning`, `stack` |
 
 Rationale for the split: `pull-request` is pure classification and is the file
 tests will hammer hardest; `collection` is where every failure mode and
@@ -357,6 +358,24 @@ These settle worklog:
   `process.json`. owldesk shows findings in context from that diff, lets the
   operator point a missed remark at its lines, and copies the excerpt into the
   remark so it outlives the branch.
+
+## 7quater. owldesk stacks — decisions taken
+
+- **GitHub's own stacks, and only those.** The layers and their order come from
+  GitHub's stacks API (`GET /repos/{owner}/{repo}/stacks?pull_request=N`, read
+  with `GITHUB_TOKEN`). A chain of branches GitHub does not hold as a stack is
+  refused, not guessed at.
+- **The link is any pull request of the stack.** GitHub documents no page for
+  the stack itself.
+- **The first three, then the operator.** Adding a stack reviews its three
+  lowest open layers side by side; those already reviewed are not reviewed
+  again. After that, one click reviews one layer.
+- **A stack that changes launches nothing.** It is read again hourly, when its
+  page opens and on the page's refresh button. New layers appear marked as new
+  until a review of them is asked for, and moved ones are marked outdated, compared by head commit, so a plain rebase marks them
+  too.
+- **A layer's review is an ordinary review**, found by its pull request. The
+  stack adds no launcher, no branch layout and no request field.
 
 ## 8. Questions still open
 
