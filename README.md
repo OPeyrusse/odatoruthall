@@ -121,7 +121,9 @@ described in Owllie's README. Here:
    pull request in gitdesk. gitdesk's *authored* and *assigned* pages lead from
    each pull request to its latest review, or have a button asking for one: when
    there is none, when it did not end, or when the pull request changed since
-   (known at the next collection). To review it again — after a push, or with
+   (known at the next collection). Each stack listed there leads to its page in
+   owldesk, or has a button that follows it and reviews its first three open
+   pull requests. To review it again — after a push, or with
    another brain ref — use *Run again* on its review page; the list shows one
    line per pull request with its latest run, and the review page's *Run*
    picker moves between the runs.

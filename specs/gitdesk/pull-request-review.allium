@@ -14,6 +14,11 @@
 -- the same way, and it is found from the line by its pull request, wherever it
 -- was asked for.
 --
+-- Those pages keep the pull requests of one GitHub stack together. Each stack
+-- there also leads to its page in owldesk (../owldesk/stack.allium) when the
+-- operator follows it, or has a button that reviews it: the same as pasting
+-- there the link of one of its pull requests.
+--
 -- Three promises hold:
 --
 --   * no review is ever launched without a click;
@@ -23,6 +28,7 @@
 
 use "../shared/access.allium" as access
 use "../owldesk/review.allium" as review
+use "../owldesk/stack.allium" as stacks
 use "./pull-request.allium" as prs
 
 ------------------------------------------------------------
@@ -52,6 +58,18 @@ entity ReviewablePullRequest {
         and latest_review.run.head_sha != pull_request.head_commit.sha
 }
 
+entity ListedStack {
+    -- A GitHub stack with at least one pull request on the page. What it is
+    -- comes with the collection, whether or not the operator follows it.
+    reference: stacks/StackReference
+    pull_requests: List<prs/PullRequest>    -- those on the page, bottom first
+
+    -- The stack as owldesk follows it, once it does.
+    followed: stacks/Stack{reference: reference}
+
+    is_followed: followed != null
+}
+
 ------------------------------------------------------------
 -- Rules
 ------------------------------------------------------------
@@ -69,6 +87,19 @@ rule OperatorReviewsPullRequest {
         -- ref of the settings and no confirmation. It is checked and refused
         -- like any other launch, and counts towards the same hour's limit.
         -- Drafts can be reviewed too.
+}
+
+rule OperatorReviewsStack {
+    when: OperatorAsksForStackReview(listed)
+    requires: not listed.is_followed
+    ensures:
+        stacks/OperatorAddsStack(review/pull_request_url(reference_of(listed.pull_requests.first)))
+
+    @guidance
+        -- The stack is then followed in owldesk, and its first open layers
+        -- are reviewed at once, those of them already reviewed or in review
+        -- left out. They are the stack's first layers, which need not be on
+        -- the page. The next ones wait for their own button.
 }
 
 ------------------------------------------------------------
@@ -122,15 +153,56 @@ surface PullRequestReviews {
     @guarantee WhatPreventsALaunchIsSaid
         -- While nothing could launch a review -- no results repository, one
         -- not ready, no launcher, no GitHub credential -- the buttons are
-        -- disabled and say why before the operator clicks.
+        -- disabled and say why before the operator clicks. So they are, for
+        -- the few seconds after a start when the results branches have not
+        -- been read: a pull request reviewed earlier would read as not
+        -- reviewed.
 
     @guarantee RefusalsAreSaid
         -- A review refused is said on its line, with its reason, until one is
-        -- asked for, here or elsewhere. It does not survive a restart. A
+        -- asked for, here or elsewhere; so is one refused among those a stack
+        -- launches. It does not survive a restart. A
         -- click on a pull request already in review says nothing more than
         -- the line does.
 
     @guarantee OnlyOnTheAuthoredAndAssignedPages
         -- *To continue*, *addressed*, the aging page and the members' pages
         -- show nothing of this.
+}
+
+surface StackReviews {
+    -- What the *authored* and *assigned* pages say of each stack they list.
+    facing operator: access/Operator
+
+    context listed: ListedStack
+
+    exposes:
+        operator.account_login
+        listed.reference
+        listed.is_followed
+        listed.followed.layers.count
+
+    provides:
+        OperatorAsksForStackReview(listed)
+            when not listed.is_followed
+
+    @guarantee SaidOncePerStack
+        -- A stack is said once, at the top of the lowest of its pull requests
+        -- on the page that is not a draft, or of the lowest one when all are
+        -- drafts. A pull request alone of its stack on the page says it too.
+
+    @guarantee AFollowedStackLeadsToItsPage
+        -- A stack followed in owldesk has the link to its page there, with
+        -- how many of its layers are reviewed, and no button: its next
+        -- layers are reviewed one by one, from their lines or from that page.
+
+    @guarantee OtherwiseOneClickReviewsIt
+        -- A stack not followed has a button that reviews it, which says how
+        -- many pull requests it reviews. The operator stays on the page: the
+        -- link takes the button's place and the lines follow their reviews.
+
+    @guarantee StackRefusalsAreSaid
+        -- While nothing could launch a review, the button is disabled and
+        -- says why. A stack GitHub did not give is said where the button is,
+        -- with the reason, until it is asked for again.
 }

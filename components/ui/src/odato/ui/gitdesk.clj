@@ -80,13 +80,14 @@
   [pull-requests]
   (zipmap (distinct (keep prs/stack-key pull-requests)) (cycle stack-colours)))
 
-(defn- pr-row [now-ms signal colour review-line pull-request]
+(defn- pr-row [now-ms signal colour stack-line review-line pull-request]
   [:li (cond-> {:class row-class}
          ;; Drawn inside the row, so its text stays aligned with the others'.
          colour (assoc :style (str "box-shadow: inset 4px 0 0 " colour))
          ;; Hidden before Datastar runs too, so a draft is never listed unasked.
          (draft? pull-request) (-> (update :style #(str "display: none" (when % (str "; " %))))
                                    (assoc :data-show (str "$" signal))))
+   (when stack-line (stack-line pull-request))
    [:div {:class "flex flex-wrap items-baseline gap-x-2 gap-y-1"}
     [:a {:href (pr-href pull-request)
          :class "font-medium text-slate-900 hover:underline dark:text-slate-100"}
@@ -110,13 +111,13 @@
   "A list's pull requests, drafts hidden until its toggle shows them, then what
   to say when nothing else is in it. Every row carries its own top border, so
   the hidden ones leave no stray line behind. `colours` gives the border of the
-  stacks, by their key; `review-line`, when there is one, what a row says of its
-  pull request's review."
-  [now-ms signal colours review-line pull-requests empty-message]
+  stacks, by their key; `stack-line` and `review-line`, when there are, what a
+  row says of its stack and of its pull request's review."
+  [now-ms signal colours stack-line review-line pull-requests empty-message]
   (let [only-drafts? (and (seq pull-requests) (every? draft? pull-requests))]
     (list
      (when (seq pull-requests)
-       [:ul (map #(pr-row now-ms signal (get colours (prs/stack-key %)) review-line %) pull-requests)])
+       [:ul (map #(pr-row now-ms signal (get colours (prs/stack-key %)) stack-line review-line %) pull-requests)])
      (when-not (some (complement draft?) pull-requests)
        [:div (cond-> {:class separated}
                only-drafts? (assoc :data-show (str "!$" signal)))
@@ -129,7 +130,7 @@
     [:div {:class "flex items-center gap-2"}
      (drafts-toggle signal pull-requests)
      [:span {:class parts/muted} (str (count pull-requests))]]]
-   (pr-rows now-ms signal nil nil pull-requests empty-message)])
+   (pr-rows now-ms signal nil nil nil pull-requests empty-message)])
 
 ;; ------------------------------------------------------------- the surfaces
 
@@ -263,9 +264,10 @@
   "A card listing one collection of pull requests: its heading, how many it
   holds and how many of them are drafts, with the toggle showing those, then
   the pull requests, most recent activity first. With `stacks?`, those of one
-  stack are kept together, with a coloured border on their left. `review-line`
-  draws what each row says of its pull request's review."
-  [now-ms signal heading pull-requests empty-message & {:keys [stacks? review-line]}]
+  stack are kept together, with a coloured border on their left. `stack-line`
+  and `review-line` draw what a row says of its stack and of its pull
+  request's review."
+  [now-ms signal heading pull-requests empty-message & {:keys [stacks? stack-line review-line]}]
   (let [pull-requests (listed (if stacks? prs/by-recent-activity-and-stack prs/by-recent-activity)
                               pull-requests)
         colours (when stacks? (colours-by-stack pull-requests))
@@ -278,7 +280,7 @@
         (plural (count pull-requests) "pull request")
         (when (pos? drafts) (str " · " (plural drafts "draft")))]
        (drafts-toggle signal pull-requests)]]
-     (pr-rows now-ms signal colours review-line pull-requests empty-message)]))
+     (pr-rows now-ms signal colours stack-line review-line pull-requests empty-message)]))
 
 (def ^:private page-title "text-2xl font-semibold tracking-tight")
 
@@ -313,12 +315,22 @@
         [:span {:class summary-label} label arrow]
         [:span {:class summary-count} (str (count (get mine group)))]])]]])
 
+(defn- review-blocker
+  "What would refuse a review asked for from a list. Until the branches are
+  first read, after a start, a pull request already reviewed reads as not
+  reviewed: nothing is asked for on that."
+  [sys]
+  (or (owldesk/readiness sys)
+      (let [{:keys [at failure]} (review/last-read sys)]
+        (when-not (or at failure)
+          "The reviews are not read yet: this one may be reviewed already."))))
+
 (defn- review-lines
   "What each row of the `slug` page says of its pull request's review
   (specs/gitdesk/pull-request-review.allium): the way to it, or the button
   asking for one. Answers the function drawing it for a pull request."
   [sys slug pull-requests]
-  (let [blocker (owldesk/readiness sys)
+  (let [blocker (review-blocker sys)
         by-ident (zipmap (map :ident pull-requests)
                          (review/with-reviews
                           sys (for [{:keys [last-seen-at facts] :as pull-request} pull-requests]
@@ -338,6 +350,35 @@
              (owldesk/review-button (str (pr-href pull-request) "/review/" slug) blocker review)])]
          (owldesk/refusal-line refusal)]))))
 
+(defn- stack-lines
+  "What the `slug` page says of each stack it lists, once per stack: the way to
+  its page in owldesk, or the button reviewing it. Answers the function drawing
+  it for the pull request that carries it, and nothing for the others."
+  [sys slug pull-requests]
+  (let [blocker (review-blocker sys)
+        followed (into {} (map (juxt :id identity)) (review/stacks sys))
+        ;; Not a draft when there is a choice: a hidden row would hide it.
+        carriers (into #{}
+                       (comp (map val)
+                             (map #(:ident (first (sort-by (juxt draft? (fn [p] (or (get-in p [:facts :stack :position]) 0)))
+                                                           %)))))
+                       (dissoc (group-by prs/stack-key pull-requests) nil))]
+    (fn [{:keys [ident repository facts] :as pull-request}]
+      (when (carriers ident)
+        (let [number (get-in facts [:stack :number])
+              id (review/stack-id (assoc repository :number number))
+              stack (followed id)]
+          [:div {:class "flex flex-col gap-1"}
+           [:div {:class "flex flex-wrap items-center gap-x-3 gap-y-1 text-sm"}
+            [:span {:class parts/faint} (str "Stack " number)]
+            (if stack
+              (list [:a {:href (owldesk/stack-href stack) :class "underline"} "Open the stack"]
+                    [:span {:class parts/muted} (owldesk/stack-progress stack)])
+              [:div {:class "ml-auto"}
+               (owldesk/stack-review-button (str (pr-href pull-request) "/review-stack/" slug)
+                                            blocker)])]
+           (when-not stack (owldesk/refusal-line (review/stack-refusal sys id)))])))))
+
 (defn my-work-page
   "One group of the operator's own business, in full: every pull request in
   it, most recent activity first, drafts once the operator shows them. The
@@ -356,6 +397,7 @@
                         empty
                         "No valid GitHub credential, so there is no \"me\" yet.")
                       :stacks? full?
+                      :stack-line (when full? (stack-lines sys slug pull-requests))
                       :review-line (when full? (review-lines sys slug pull-requests)))]))
 
 ;; ------------------------------------------------------------------- aging

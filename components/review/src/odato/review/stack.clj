@@ -104,7 +104,7 @@
   "Asks for a review of one layer, and keeps the refusal, if it is one, to be
   said on the layer."
   [sys id pull-request]
-  (let [outcome (core/launch! sys {:url (owllie/pull-request-url pull-request)})]
+  (let [outcome (core/review-pull-request! sys pull-request)]
     (db/put! (volatile sys) :stack-refusal/id (refusal-id id pull-request)
              {:stack-refusal/reason (:refusal outcome)})
     outcome))
@@ -226,6 +226,21 @@
                                    :stack/added-at (now sys)}))
                   (launch-first-layers! sys id)
                   {:ok true :id id}))))))))
+
+(defn stack-refusal
+  "Why the stack was not added when `review!` asked for it, or nil."
+  [sys id]
+  (:stack-refusal/reason (db/entity-map (db/db (volatile sys)) :stack-refusal/id id)))
+
+(defn review!
+  "OperatorReviewsStack, from a list of pull requests: adds the stack `id`
+  through one of its pull requests, as `add!` does, and keeps the refusal, if
+  it is one, to be said on the stack."
+  [sys id pull-request]
+  (let [{:keys [refusal] :as outcome} (add! sys (owllie/pull-request-url pull-request))]
+    (db/put! (volatile sys) :stack-refusal/id id {:stack-refusal/reason refusal})
+    (when refusal (emit! sys {:type :review/refused}))
+    outcome))
 
 (defn remove!
   "OperatorRemovesStack: forgets the listing. Its reviews stay."

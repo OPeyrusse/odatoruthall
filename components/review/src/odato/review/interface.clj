@@ -188,6 +188,20 @@
   [sys url]
   (stack/add! sys url))
 
+(defn stack-id
+  "The `:id` of a stack, from its `{:owner :name :number}`."
+  [reference]
+  (stack/stack-id reference))
+
+(defn review-stack!
+  "OperatorReviewsStack: adds the stack `id` through one of its pull requests,
+  as `add-stack!` does. A refusal is kept, until it is asked for again, as its
+  `stack-refusal`."
+  [sys id pull-request]
+  (stack/review! sys id pull-request))
+
+(defn stack-refusal [sys id] (stack/stack-refusal sys id))
+
 (defn review-layer!
   "Asks for a review of the pull request `number` of a stack: answers as
   `launch!` does."

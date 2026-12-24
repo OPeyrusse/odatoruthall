@@ -378,13 +378,17 @@
     (review/ensure-defaults! sys)
     (collector/collect! sys :manual)
     (testing "while nothing could launch a review, the button says why"
-      (is (re-find #"<button[^>]*disabled" (row (page "assigned") "Theirs")))
+      (is (re-find #"<button[^>]* disabled=\"" (row (page "assigned") "Theirs")))
       (is (str/includes? (row (page "assigned") "Theirs") "No results repository is set"))
       (testing "and a review asked for all the same is refused on its line, on that line only"
         (is (= 204 (:status (POST sys (ask 2 "assigned") ""))))
         (is (str/includes? (row (page "assigned") "Theirs") "Review refused."))
         (is (not (str/includes? (row (page "authored") "Mine") "Review refused.")))))
     (POST sys "/settings/owldesk" settings-form)
+    (testing "until the branches are first read, a review may exist already"
+      (is (re-find #"<button[^>]* disabled=\"" (row (page "assigned") "Theirs")))
+      (review/read-results! sys)
+      (is (not (re-find #"<button[^>]* disabled=\"" (row (page "assigned") "Theirs")))))
     (testing "each list has a button per pull request, the others none"
       (is (str/includes? (row (page "authored") "Mine") (ask 1 "authored")))
       (is (str/includes? (row (page "assigned") "Theirs") (ask 2 "assigned")))
@@ -428,3 +432,83 @@
         (is (str/includes? line "never started"))
         (is (str/includes? line "Open the review"))
         (is (str/includes? line "Review again"))))))
+
+(deftest a-stack-is-reviewed-from-my-lists
+  (let [observed (fn [number position more]
+                   (fix/observation (merge {:number number :author "ada" :title (str "Layer " number)
+                                            :updated-at now :opened-at (- now (t/days 1))
+                                            :stack {:number 7 :position position}}
+                                           more)))
+        numbers (range 1 6)
+        sys (testing/configured!
+             {:github {:login "ada"
+                       :pull-requests {:repository-pull-requests
+                                       ;; The bottom one is not the operator's, the next is a draft.
+                                       {"acme/widget" [(observed 1 1 {:author "grace"})
+                                                       (observed 2 2 {:is-draft true})
+                                                       (observed 3 3 nil) (observed 4 4 nil)
+                                                       (observed 9 1 {:stack {:number 8 :position 1}})
+                                                       (observed 10 1 {:stack nil})]}
+                                       :mentions [] :recently-merged []}
+                       :repositories {"activeviam/owllie-results" {:files #{".owllie-results"}}}
+                       :pull-request-details (into {} (for [n numbers]
+                                                        [(str "acme/widget#" n) {:title (str "Layer " n) :state :open}]))
+                       :stacks {"acme/widget"
+                                [{:number 7 :base-ref "main"
+                                  :layers (vec (for [n numbers]
+                                                 {:position n :number n :title (str "Layer " n)
+                                                  :state :open :draft (= 2 n) :head-sha "a"}))}]}}})
+        sys (assoc sys :launchers {:scheduled-task (owllie/mock-launcher (fn [_] {:session-url "s"}))})
+        page #(:body (GET sys "/gitdesk/my/authored"))
+        ask (fn [number] (str "/gitdesk/pull-request/acme/widget/" number "/review-stack/authored"))
+        asked #(set (map second (re-seq #"action=\"([^\"]*/review-stack/[^\"]*)\"" (page))))]
+    (review/ensure-defaults! sys)
+    (collector/collect! sys :manual)
+    (is (re-find #"<button[^>]* disabled=\"[^>]*>Review the stack" (row (page) "Layer 3"))
+        "while nothing could launch a review")
+    (POST sys "/settings/owldesk" settings-form)
+    (is (= #{(ask 3) (ask 9)} (asked)) "one button per stack, on its lowest row that is not a draft")
+    (is (not (str/includes? (:body (GET sys "/gitdesk/member/ada")) "review-stack")))
+    (testing "a pull request in no stack, and a page that leads to no review, launch nothing"
+      (is (= 404 (:status (POST sys (ask 10) ""))))
+      (is (= 404 (:status (POST sys "/gitdesk/pull-request/acme/widget/3/review-stack/addressed" ""))))
+      (is (empty? (review/reviews sys))))
+    (testing "a stack GitHub does not give is said on its row, which keeps its button"
+      (is (= 204 (:status (POST sys (ask 9) ""))))
+      (is (str/includes? (row (page) "Layer 9") "no stack holding that pull request"))
+      (is (not (str/includes? (row (page) "Layer 3") "no stack holding")))
+      (is (contains? (asked) (ask 9))))
+    (testing "asked for, its first open layers are reviewed and the link takes the button's place"
+      (let [response (POST sys (ask 3) "" {})]
+        (is (= [303 "/gitdesk/my/authored"] [(:status response) (get-in response [:headers "location"])])))
+      (is (= #{1 2 3} (set (map (comp :number :pull-request) (review/reviews sys)))))
+      (is (= #{(ask 9)} (asked)))
+      (is (str/includes? (row (page) "Layer 3") "/owldesk/stack/acme/widget/7"))
+      (is (str/includes? (row (page) "Layer 3") "0/5 reviewed"))
+      (is (str/includes? (row (page) "Layer 3") "starting"))
+      (is (str/includes? (row (page) "Layer 4") "not reviewed")))))
+
+(deftest a-stack-s-refused-review-is-said-on-the-lists-too
+  (let [pulls (vec (for [n [1 2]]
+                     (fix/observation {:number n :author "ada" :title (str "Layer " n)
+                                       :updated-at now :stack {:number 7 :position n}})))
+        sys (testing/configured!
+             {:github {:login "ada"
+                       :pull-requests {:repository-pull-requests {"acme/widget" pulls}
+                                       :mentions [] :recently-merged []}
+                       :repositories {"activeviam/owllie-results" {:files #{".owllie-results"}}}
+                       ;; GitHub no longer shows the second one.
+                       :pull-request-details {"acme/widget#1" {:title "Layer 1" :state :open}}
+                       :stacks {"acme/widget"
+                                [{:number 7 :base-ref "main"
+                                  :layers (vec (for [n [1 2]]
+                                                 {:position n :number n :title (str "Layer " n)
+                                                  :state :open :draft false :head-sha "a"}))}]}}})
+        sys (assoc sys :launchers {:scheduled-task (owllie/mock-launcher (fn [_] {:session-url "s"}))})]
+    (review/ensure-defaults! sys)
+    (collector/collect! sys :manual)
+    (POST sys "/settings/owldesk" settings-form)
+    (POST sys "/gitdesk/pull-request/acme/widget/1/review-stack/authored" "")
+    (let [body (:body (GET sys "/gitdesk/my/authored"))]
+      (is (not (str/includes? (row body "Layer 1") "Review refused.")))
+      (is (str/includes? (row body "Layer 2") "GitHub does not show that pull request")))))

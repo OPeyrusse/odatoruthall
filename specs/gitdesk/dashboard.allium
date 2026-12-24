@@ -134,7 +134,8 @@ surface MyWorkGroupPage {
 
     @guarantee LinesSayWhereTheirReviewStands
         -- On the *authored* and *assigned* pages, each line also leads to
-        -- Owllie's review of its pull request, or asks for one
+        -- Owllie's review of its pull request, or asks for one, and each
+        -- stack to its page in owldesk, or asks for its review
         -- (pull-request-review.allium).
 }
 

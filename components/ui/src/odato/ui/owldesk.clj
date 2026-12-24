@@ -282,7 +282,7 @@
   (or (:title (or (first (filter #(= :open (:state %)) layers)) (last layers)))
       (stack-label stack)))
 
-(defn- stack-progress [{:keys [layers]}]
+(defn stack-progress [{:keys [layers]}]
   (str (count (filter :reviewed? layers)) "/" (count layers) " reviewed"))
 
 (defn- stack-reading-chip [{:keys [reading]}]
@@ -337,15 +337,29 @@
 
 (def outdated-chip (parts/chip "changed since its review" :amber))
 
-(defn review-button
-  "The form asking for a review at `action`, disabled while `blocker` says what
-  would refuse it."
-  [action blocker review]
+(defn- ask-button
+  "The form posting to `action`, disabled while `blocker` says what would refuse
+  it; `title` is what it says otherwise."
+  [action blocker {:keys [label title class]}]
   [:form {:method "post" :action action
           :data-on-submit (str "@post('" action "')")}
-   [:button {:type "submit" :disabled (some? blocker) :title blocker
-             :class (if review parts/button parts/primary-button)}
-    (if review "Review again" "Review")]])
+   [:button {:type "submit" :disabled (some? blocker) :title (or blocker title) :class class}
+    label]])
+
+(defn review-button
+  "The button asking for a review of a pull request, or for another."
+  [action blocker review]
+  (ask-button action blocker (if review
+                               {:label "Review again" :class parts/button}
+                               {:label "Review" :class parts/primary-button})))
+
+(defn stack-review-button
+  "The button following a stack and reviewing its first layers."
+  [action blocker]
+  (ask-button action blocker
+              {:label "Review the stack" :class parts/button
+               :title (str "Follows the stack in owldesk and reviews its first "
+                           review/first-layers " open pull requests, from the bottom")}))
 
 (defn- layer-row [sys stack blocker {:keys [position number title pull-request review] :as layer}]
   [:li {:class (str "flex flex-wrap items-center gap-3 px-4 py-3 " separated)}

@@ -325,6 +325,8 @@
                       :title "WID-79 Drop the unused icons"}
    "acme/gear#81" {:owner "acme" :name "gear" :number 81 :author "margaret" :state :open
                    :title "GER-15 Name the orphans in the day view"}
+   "acme/widget#425" {:owner "acme" :name "widget" :number 425 :author "ada" :state :open
+                      :title "WID-95 Sketch the Turso persistence seam"}
    ;; The layers of the demo's stack, from the bottom up.
    "acme/widget#430" {:owner "acme" :name "widget" :number 430 :author "ada" :state :merged
                       :title "WID-95 Name the layout's regions"}
@@ -346,6 +348,13 @@
                       :let [pr (get pull-requests (str "acme/widget#" n))]]
                   {:position (inc i) :number n :title (:title pr) :state (:state pr)
                    :draft (= 435 n) :head-sha head-sha}))})
+
+(def draft-stack
+  "A stack whose upper layer is a draft."
+  {:number 5 :base-ref "main"
+   :layers (vec (for [[i n] (map-indexed vector [412 425])]
+                  {:position (inc i) :number n :state :open :draft (= 425 n) :head-sha head-sha
+                   :title (:title (get pull-requests (str "acme/widget#" n)))}))})
 
 (defn seed-branches
   "The results branches a demo installation starts with."
@@ -384,7 +393,7 @@
                   :head-sha head-sha :url (str "https://github.com/" (:owner p) "/" (:name p)
                                                "/pull/" (:number p))}]))
    :branches {"acme/owllie-results" (seed-branches now)}
-   :stacks {"acme/widget" [stack]}
+   :stacks {"acme/widget" [stack draft-stack]}
    :review-comments
    {"acme/widget#412"
     [{:id "9001" :author "grace" :path "src/main/java/acme/widget/SnapshotCache.java"

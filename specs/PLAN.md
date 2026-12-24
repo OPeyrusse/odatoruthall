@@ -49,7 +49,7 @@ dependency order — producers before consumers.
 | `specs/gitdesk/collection.allium` | The refresh cycle: the fetch queue, per-source collection (repository PRs, mentions, recently merged), cursor pagination, per-source success/failure, snapshot freshness, scheduled refresh, rate-limit back-off | `access`, `config`, `pull-request` |
 | `specs/gitdesk/reassignment.allium` | The minute's pass, inside the collection window, taking the operator off the open pull requests they ruled on and handing them back to their author; the search, the verdict, the writes and their order; the latest reassignments listed in settings | `access`, `config` |
 | `specs/gitdesk/dashboard.allium` | Surfaces and counts: *My work* (authored / to continue / assigned / addressed), *Aging* (open longer than the threshold), *Team work* per tracked member, the list views with their ordering and the draft toggle | `pull-request`, `collection` |
-| `specs/gitdesk/pull-request-review.allium` | On each line of the *authored* and *assigned* pages: the link to Owllie's review of the pull request, or the button asking for one; where that review stands, whether the pull request moved since, the refusal of a launch | `access`, `pull-request`, `review` |
+| `specs/gitdesk/pull-request-review.allium` | On each line of the *authored* and *assigned* pages: the link to Owllie's review of the pull request, or the button asking for one; where that review stands, whether the pull request moved since, the refusal of a launch; for each stack listed, the link to its page in owldesk or the button reviewing it | `access`, `pull-request`, `review`, `stack` |
 | `specs/worklog/work-item.allium` | `WorkItem` entity (a Jira issue the operator logs against), the lookup of a key and its failures | `access` |
 | `specs/worklog/worklog.allium` | `WorkDay` and `WorklogEntry` — the day, the tasks on it, the time as typed, the entry lifecycle, submission to the Jira worklog API and its failure modes | `access`, `work-item` |
 | `specs/worklog/discovery.allium` | The day scan: the GitHub and Jira sources, the queue, attribution of an activity to an issue key, quota waits, what a scan may and may not touch | `access`, `work-item`, `worklog` |
@@ -386,7 +386,8 @@ These settle worklog:
   in owldesk.
 - **A stack is drawn, not folded.** Its pull requests are neighbouring rows with
   a coloured left border, which a pull request alone of its stack in the list
-  has too. No heading, no menu.
+  has too. No heading of its own, no menu: what is said of the stack is on its
+  lowest row (§7sexies).
 - **Only in the operator's authored and assigned lists.** The other lists keep
   their order of activity.
 - **Colours go by place in the list**, d3's category10 in turn, because a colour
@@ -413,6 +414,12 @@ These settle worklog:
 - **The same launch.** One click asks for a review the way owldesk does, with
   the brain ref of the settings, the same refusals and the same hourly limit.
   The operator stays on the page.
+- **A stack is reviewed the way owldesk adds one.** The button follows the
+  stack there and reviews its first three open layers; it is not a review of
+  every layer, which would spend the hourly limit at once. Once followed, the
+  stack has a link instead of the button, and each next layer its own button.
+- **A stack is said once**, on its lowest listed row that is not a draft, so
+  that the button is not hidden with a draft.
 
 ## 8. Questions still open
 
