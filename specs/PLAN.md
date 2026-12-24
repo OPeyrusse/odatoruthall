@@ -388,6 +388,9 @@ These settle worklog:
 - **Not reviewed means not done.** A review that failed, stalled or never
   started leaves the button, with the link to what went wrong. One in flight
   has a link and no button.
+- **A reviewed pull request that moved** keeps its link, is marked as changed
+  since its review, and has a button to review it again. Nothing is launched
+  on its own.
 - **No new GitHub request.** The snapshot already holds the head commit, and
   the review the commit it read. The snapshot can be up to a cadence old, so
   the two are compared only when the pull request was collected after the
@@ -399,12 +402,8 @@ These settle worklog:
 
 ## 8. Questions still open
 
-One for gitdesk, on `assigned-review`; the rest of what this plan raised is
-answered in §7:
-
-- **A reviewed pull request that moved.** The spec keeps the link, marks the
-  line and offers another review. The alternative is the link and the mark
-  alone, another run being asked for from the review page.
+None for gitdesk: every question this plan raised is answered in §7, so the
+slices can be written without parking an `open question`.
 
 One the worklog slice deliberately leaves for later, because it does not
 change the shape of what is written:
