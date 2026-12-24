@@ -1,5 +1,6 @@
 (ns odato.pull-request.core
-  (:require [odato.time.interface :as t]))
+  (:require [clojure.string :as str]
+            [odato.time.interface :as t]))
 
 (defn ident [{:keys [owner name]} number]
   (str owner "/" name "#" number))
@@ -25,7 +26,8 @@
    :merged-at (:merged-at m)
    :commit-count (long (or (:commit-count m) (count (:commits m)) 0))
    :commits (vec (:commits m))        ; newest first
-   :reviews (vec (:reviews m))})      ; oldest first
+   :reviews (vec (:reviews m))        ; oldest first
+   :stack (:stack m)})                ; {:number :position}, or nil
 
 ;; -------------------------------------------------------------- the reviews
 
@@ -135,3 +137,22 @@
 
 (defn by-recent-activity [views]
   (vec (sort-by #(- (long (or (get-in % [:facts :updated-at]) 0))) views)))
+
+(defn stack-key [view]
+  (when-let [number (get-in view [:facts :stack :number])]
+    [(str/lower-case (str (get-in view [:repository :owner])))
+     (str/lower-case (str (get-in view [:repository :name])))
+     number]))
+
+(defn by-recent-activity-and-stack [views]
+  (let [members (dissoc (group-by stack-key views) nil)]
+    (loop [[view & more] (by-recent-activity views) placed #{} ordered []]
+      (let [k (some-> view stack-key)]
+        (cond
+          (nil? view) ordered
+          (nil? k) (recur more placed (conj ordered view))
+          (placed k) (recur more placed ordered)
+          ;; The first of a stack met is its most recently active one.
+          :else (recur more (conj placed k)
+                       (into ordered
+                             (sort-by #(or (get-in % [:facts :stack :position]) 0) (members k)))))))))
