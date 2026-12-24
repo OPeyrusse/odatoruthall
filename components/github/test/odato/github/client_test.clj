@@ -329,3 +329,17 @@
                                 {:position 2 :number 12 :title "Two" :state :open :draft true :head-sha "b"}]}
                       (:stack (github/stack client (assoc repository :stack-number 3)))))
                (is (= :not-found (:failure (github/stack client (assoc repository :stack-number 4)))))))))
+
+(deftest a-pull-request-says-where-it-stands-in-its-stack
+  (let [node (fn [number more]
+               (merge {:number number :title "T" :state "OPEN"
+                       :repository {:name "widget" :owner {:login "acme"}}} more))
+        {:keys [answer received]}
+        (answering 200 {:data {:repository {:pullRequests
+                                            {:nodes [(node 1 {:stack {:number 3} :stackEntry {:position 2}})
+                                                     (node 2 {:stack nil :stackEntry nil})]}}}}
+                   #(github/fetch-pull-requests % {:kind :repository-pull-requests
+                                                   :repository {:owner "acme" :name "widget"}}))]
+    (is (= [{:number 3 :position 2} nil] (map (comp :stack :facts) (:observations answer))))
+    (is (= 1 (count received)) "in the query already sent")
+    (is (re-find #"stack \{ number \}\s+stackEntry \{ position \}" (get-in received [0 :body :query])))))

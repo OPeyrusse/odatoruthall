@@ -119,6 +119,40 @@
       (is (re-find #"my/authored.*my/to-continue.*my/assigned.*my/addressed"
                    (ui/gitdesk-fragment sys))))))
 
+(deftest the-authored-and-assigned-lists-keep-stacks-together
+  (let [pr (fn [number hours-ago stack & [more]]
+             (fix/observation (merge {:number number :author "ada" :title (str "Layer-" number "-")
+                                      :updated-at (- now (t/hours hours-ago)) :stack stack}
+                                     more)))
+        sys (testing*/configured!
+             {:github {:login "ada"
+                       :pull-requests
+                       {:repository-pull-requests
+                        {"acme/widget"
+                         (into [(pr 1 9 {:number 3 :position 1})
+                                (pr 2 1 {:number 3 :position 2} {:is-draft true})
+                                (pr 3 2 nil)
+                                (pr 4 3 {:number 4 :position 7})
+                                (pr 5 1 {:number 9 :position 1} {:author "grace" :assignees #{"ada"}})]
+                               ;; More stacks than there are colours.
+                               (for [n (range 10 20)] (pr n n {:number n :position 1})))}
+                        :mentions [] :recently-merged []}}})
+        rows (fn [body] (for [row (re-seq #"<li[^>]*>.*?</li>" body)
+                              :let [[_ n] (re-find #"Layer-(\d+)-" row)] :when n]
+                          [(parse-long n) (second (re-find #"inset 4px 0 0 (#\w+)" row))]))
+        listed (fn [slug] (rows (ui/my-work-fragment sys (ui/my-work-group slug))))]
+    (collector/collect! sys :manual)
+    (is (= (concat [[1 "#1f77b4"] [2 "#1f77b4"] [3 nil] [4 "#ff7f0e"]
+                    [10 "#2ca02c"] [11 "#d62728"] [12 "#9467bd"] [13 "#8c564b"] [14 "#e377c2"]
+                    [15 "#7f7f7f"] [16 "#bcbd22"] [17 "#17becf"] [18 "#1f77b4"] [19 "#ff7f0e"]])
+           (listed "authored")))
+    (testing "a draft of a stack is hidden like any other"
+      (is (= "draftsListed" (shown-by (ui/my-work-fragment sys (ui/my-work-group "authored")) "Layer-2-"))))
+    (is (= [[5 "#1f77b4"]] (listed "assigned")) "alone of its stack, it has the border too")
+    (testing "the other lists stay in order of activity"
+      (let [authored (take 4 (rows (ui/member-fragment sys "ada")))]
+        (is (= [[2 nil] [3 nil] [4 nil] [1 nil]] authored))))))
+
 (deftest the-aging-count-leads-to-the-page-listing-what-it-counts
   (let [sys (installation)]
     (collector/collect! sys :manual)
