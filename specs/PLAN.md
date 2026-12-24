@@ -377,6 +377,20 @@ These settle worklog:
 - **A layer's review is an ordinary review**, found by its pull request. The
   stack adds no launcher, no branch layout and no request field.
 
+## 7quinquies. owldesk step types — decisions taken
+
+- **A step has a type**, `blocks` or `report`, written by Owllie in
+  `process.json` next to the step's title and file. `report` is a text shown
+  as it comes, with no severity, judgement or remark.
+- **The type names a way of showing, not an agent.** owldesk still knows
+  nothing of what a report is about, so the next one needs no change here.
+- **Nothing to migrate.** A missing or unknown type reads as `blocks`, and an
+  installation that ignores the field still shows a report's markdown. Owllie
+  and owldesk can be updated in either order.
+- **The first report is the test changes**: the tests a pull request adds and
+  removes, specified in Owllie's `shared/test-changes.md`, where its open
+  questions are.
+
 ## 8. Questions still open
 
 None for gitdesk: every question this plan raised is answered in §7, so the

@@ -233,6 +233,7 @@ surface ReviewPage {
             step.phase
             step.id
             step.title
+            step.type
             step.state
         subject.is_starting
         subject.is_running
@@ -341,6 +342,14 @@ surface ReviewPage {
         -- whether the checks kept it, merged it, dropped it or rejected it,
         -- with the reason.
 
+    @guarantee ReportsAreReadAsText
+        -- A step of type report -- the tests a pull request adds and
+        -- removes, for one -- has its view among the others, and shows its
+        -- markdown alone: no severity, no count of findings, no mark, no
+        -- remark on a part of it, and none of what the step says about
+        -- itself, unless it failed or was skipped, which is said with the
+        -- reason. A report counts in no headline.
+
     @guarantee EachFindingCanBeJudged
         -- Every finding a step shows can be marked relevant or a false
         -- positive, and the mark can be withdrawn. The mark is kept here,
@@ -423,6 +432,7 @@ surface TuningPage {
             step.phase
             step.id
             step.title
+            step.type
             step.state
         subject.run.pull_request_url
         subject.run.pull_request_state
