@@ -126,6 +126,23 @@
     (is (:outdated? (layer sys 11)))
     (is (= [11 12 13] (launched sys)))))
 
+(deftest a-stack-refreshed-shows-what-was-added
+  (let [sys (system)
+        new-layers #(map :number (filter :new? (:layers (review/stack sys id))))]
+    (review/add-stack! sys (url 11))
+    (is (empty? (new-layers)) "nothing is new when the stack is added")
+    (github/mock-set-stacks! (:github sys) widget
+                             [(stack-of [10 :merged] [11] [12] [13] [14] [15] [16] [17])])
+    (testing/tick! sys (t/minutes 1))
+    (review/refresh-stack! sys id)
+    (is (= [16 17] (new-layers)))
+    (is (= [11 12 13] (launched sys)) "and wait for the operator")
+    (testing "they stay new from one reading to the next, until reviewed"
+      (testing/tick! sys (t/minutes 1))
+      (review/refresh-stack! sys id)
+      (review/review-layer! sys id 16)
+      (is (= [17] (new-layers))))))
+
 (deftest a-failed-reading-keeps-the-layers
   (let [sys (system)
         reading (fn [] (testing/tick! sys (t/hours 2)) (review/tick! sys)

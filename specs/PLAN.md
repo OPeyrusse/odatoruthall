@@ -370,8 +370,9 @@ These settle worklog:
 - **The first three, then the operator.** Adding a stack reviews its three
   lowest open layers side by side; those already reviewed are not reviewed
   again. After that, one click reviews one layer.
-- **A stack that changes launches nothing.** New layers appear and moved ones
-  are marked outdated, compared by head commit, so a plain rebase marks them
+- **A stack that changes launches nothing.** It is read again hourly, when its
+  page opens and on the page's refresh button. New layers appear marked as new
+  until a review of them is asked for, and moved ones are marked outdated, compared by head commit, so a plain rebase marks them
   too.
 - **A layer's review is an ordinary review**, found by its pull request. The
   stack adds no launcher, no branch layout and no request field.

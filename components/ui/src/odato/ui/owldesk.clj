@@ -329,6 +329,7 @@
       (or title (pr-label pull-request))]
      [:span {:class parts/faint} (str "#" number)]
      (layer-state-chip layer)
+     (when (:new? layer) (parts/chip "new" :sky))
      (when (:outdated? layer) (parts/chip "changed since its review" :amber))]
     [:div {:class "flex flex-wrap items-center gap-x-3 gap-y-1 text-sm"}
      (if review
@@ -365,7 +366,15 @@
         (when base-ref [:span "onto " [:span {:class "font-mono text-xs"} base-ref]])
         [:span (stack-progress stack)]
         [:span "read " (parts/relative-time (now sys) read-at)]
-        (stack-reading-chip stack)]]]
+        (stack-reading-chip stack)]
+       (let [action (str (stack-href stack) "/refresh")
+             usable (access/usable? sys :github)]
+         [:form {:method "post" :action action :data-on-submit (str "@post('" action "')")}
+          [:button {:type "submit" :class parts/button :disabled (not usable)
+                    :title (if usable
+                             "Reads the stack again from GitHub, to find the pull requests added to it"
+                             (:github-unavailable refusal-text))}
+           "Refresh the stack"]])]]
      (when blocker (notice :warn blocker))
      [:section {:class parts/card}
       [:div {:class parts/card-heading}

@@ -159,10 +159,12 @@ surface StackPage {
             layer.is_reviewed
             layer.is_in_review
             layer.is_outdated
+            layer.is_new
 
     provides:
         for layer in subject.layers where is_open and not is_in_review:
             stacks/OperatorReviewsLayer(layer)
+        stacks/OperatorRefreshesStack(subject)
         stacks/OperatorRemovesStack(subject)
 
     related:
@@ -188,6 +190,12 @@ surface StackPage {
     @guarantee OutdatedReviewsAreMarked
         -- A layer whose pull request moved since its latest review is marked
         -- as such. Nothing is launched for it.
+
+    @guarantee TheStackCanBeRefreshed
+        -- One button reads the stack again from GitHub at once, to find the
+        -- pull requests added to it. Those not there when the stack was
+        -- added are marked as new until a review of them is asked for, with
+        -- the same button as any other layer; none is launched on its own.
 
     @guarantee TheStackFollowsItsReviews
         -- The page updates itself as its reviews move and as the stack is

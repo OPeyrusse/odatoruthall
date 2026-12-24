@@ -271,6 +271,15 @@
         (do (review/remove-stack! sys (str/join "/" (subvec segments 2 5)))
             {:status 303 :headers {"location" "/owldesk"} :body ""})
 
+        ;; /owldesk/stack/:owner/:name/:number/refresh
+        (and (= :post request-method) (= 6 (count segments))
+             (= ["owldesk" "stack"] (subvec segments 0 2)) (= "refresh" (nth segments 5)))
+        (let [stack (review/stack sys (str/join "/" (subvec segments 2 5)))]
+          (if stack
+            (do (review/refresh-stack! sys (:id stack))
+                (done request (str "/owldesk/stack/" (:id stack))))
+            (not-found sys "No such stack. Follow it from the owldesk page.")))
+
         ;; /owldesk/stack/:owner/:name/:number/review/:pull-request
         (and (= :post request-method) (= 7 (count segments))
              (= ["owldesk" "stack"] (subvec segments 0 2)) (= "review" (nth segments 5)))

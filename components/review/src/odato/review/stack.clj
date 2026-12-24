@@ -65,7 +65,7 @@
                   [(core/pull-request-key pull-request) (first reviews)]))
         (core/by-pull-request sys)))
 
-(defn- layer-view [sys id repository latest layer]
+(defn- layer-view [sys id repository added-at latest layer]
   (let [pull-request {:repository repository :number (:number layer)}
         review (get latest (core/pull-request-key pull-request))
         reviewed? (= :done (:state review))
@@ -75,6 +75,7 @@
            :review review
            :reviewed? reviewed?
            :in-review? (boolean (and review (core/active? review)))
+           :new? (boolean (and (nil? review) (:found-at layer) (> (:found-at layer) added-at)))
            :outdated? (boolean (and reviewed? read-sha (:head-sha layer)
                                     (not= read-sha (:head-sha layer))))
            :refusal (refusal-of sys id pull-request))))
@@ -89,7 +90,7 @@
      :reading (:stack/reading row)
      :read-at (:stack/read-at row)
      :added-at (:stack/added-at row)
-     :layers (mapv #(layer-view sys id repository latest %) (:stack/layers row))}))
+     :layers (mapv #(layer-view sys id repository (:stack/added-at row) latest %) (:stack/layers row))}))
 
 (defn stacks
   "Every stack, the most recently added first."
@@ -152,9 +153,13 @@
       (= :not-found (:failure answer)) {:gone true}
       :else {:failure (or (:failure answer) :budget-spent)})))
 
-(defn- facts [sys read]
+(defn- facts
+  "What a reading makes of a stack. A layer among `known` keeps when it was
+  first found."
+  [sys known read]
   {:stack/base-ref (:base-ref read)
-   :stack/layers (vec (:layers read))
+   :stack/layers (let [found-at (into {} (map (juxt :number :found-at)) known)]
+                   (mapv #(assoc % :found-at (get found-at (:number %) (now sys))) (:layers read)))
    :stack/reading :current
    :stack/read-at (now sys)})
 
@@ -169,7 +174,7 @@
         (when (row sys id)
           (db/put! (durable sys) :stack/id id
                    (cond
-                     (:stack answer) (facts sys (:stack answer))
+                     (:stack answer) (facts sys (:stack/layers r) (:stack answer))
                      (:gone answer) {:stack/reading :gone :stack/read-at (now sys)}
                      :else {:stack/reading :failed :stack/read-at (now sys)}))
           (emit! sys {:type :review/stack-changed :stack id}))))))
@@ -221,7 +226,7 @@
               (:failure answer) {:ok false :refusal :stack-unreadable}
               :else
               (do (db/put! (durable sys) :stack/id id
-                           (merge (facts sys (:stack answer))
+                           (merge (facts sys nil (:stack answer))
                                   {:stack/owner (:owner repository)
                                    :stack/name (:name repository)
                                    :stack/number stack-number

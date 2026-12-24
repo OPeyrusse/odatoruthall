@@ -117,6 +117,7 @@ entity StackLayer {
     state: LayerState
     is_draft: Boolean
     head_sha: String
+    found_at: Timestamp         -- when a reading first showed it in the stack
 
     -- The most recent review of the pull request, wherever it was asked for.
     latest_review: latest_review_of(pull_request)
@@ -124,6 +125,10 @@ entity StackLayer {
     is_open: state = open
     is_reviewed: latest_review != null and latest_review.is_done
     is_in_review: latest_review != null and latest_review.is_active
+
+    -- It joined the stack after the operator added it, and no review of it
+    -- was asked for yet.
+    is_new: found_at > stack.added_at and latest_review = null
 
     -- The pull request moved since the commit its latest review read. A
     -- rebase moves it too, as when a layer below is merged.
@@ -191,7 +196,8 @@ rule StackAdded {
                 title: facts.title,
                 state: facts.state,
                 is_draft: facts.is_draft,
-                head_sha: facts.head_sha)
+                head_sha: facts.head_sha,
+                found_at: now)
         FirstReviewsRequested(stack: stack)
 }
 
@@ -276,6 +282,17 @@ rule StackReadDue {
         -- its own.
 }
 
+rule OperatorRefreshesStack {
+    when: OperatorRefreshesStack(stack)
+    let github_access = access/Connection{service: github}
+    requires: github_access.is_usable
+    ensures: StackReadRequested(stack: stack)
+
+    @guidance
+        -- The stack is read at once, whenever it was last read, and also when
+        -- GitHub no longer had it.
+}
+
 rule StackRead {
     when: StackReadAnswered(answer)
     let stack = answer.stack
@@ -294,11 +311,13 @@ rule StackRead {
                 title: facts.title,
                 state: facts.state,
                 is_draft: facts.is_draft,
-                head_sha: facts.head_sha)
+                head_sha: facts.head_sha,
+                found_at: first_found_at(stack, facts.pull_request) ?? now)
 
     @guidance
         -- The layers become those GitHub gives, in its order: one added
-        -- appears, one taken out goes, one moved changes place. No review is
+        -- appears, one taken out goes, one moved changes place. A layer
+        -- already there keeps when it was first found. No review is
         -- launched, and none is removed: the review of a pull request that
         -- left the stack stays among the reviews.
 }

@@ -328,6 +328,17 @@
     (is (= 204 (:status (POST sys "/owldesk/stack/acme/widget/7/review/4" ""))))
     (is (= ["5"] (distinct (map second (buttons)))))
     (is (str/includes? (:body (GET sys "/owldesk")) "4 in review"))
+    (testing "refreshing it reads it from GitHub, and shows what was added"
+      (odato.github.interface/mock-set-stacks!
+       (:github sys) {:owner "acme" :name "widget"}
+       [{:number 7 :base-ref "main"
+         :layers (vec (for [n (range 1 7)] {:position n :number n :title (str "Layer " n)
+                                            :state :open :draft false :head-sha "a"}))}])
+      (testing/tick! sys 1000)
+      (is (= 204 (:status (POST sys "/owldesk/stack/acme/widget/7/refresh" ""))))
+      (is (= ["5" "6"] (distinct (map second (buttons)))))
+      (is (str/includes? (page) ">new<"))
+      (is (= 404 (:status (POST sys "/owldesk/stack/acme/widget/8/refresh" "")))))
     (is (= 404 (:status (POST sys "/owldesk/stack/acme/widget/8/review/4" ""))))
     (POST sys "/owldesk/stack/acme/widget/7/remove" "" {})
     (is (= 404 (:status (GET sys "/owldesk/stack/acme/widget/7"))))))

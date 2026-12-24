@@ -158,7 +158,7 @@
   :number :base-ref :reading :read-at :added-at :layers}`, `:reading` being
   `:current`, `:failed` or `:gone`. Each layer, from the bottom up, is
   `{:position :number :pull-request :title :state :draft :head-sha :review
-  :reviewed? :in-review? :outdated? :refusal}`, `:review` the latest of its
+  :reviewed? :in-review? :outdated? :new? :refusal}`, `:review` the latest of its
   pull request and `:refusal` why the last one asked for here was refused."
   [sys]
   (stack/stacks sys))
@@ -182,6 +182,12 @@
   "Forgets a stack. The reviews of its pull requests stay."
   [sys id]
   (stack/remove! sys id))
+
+(defn refresh-stack!
+  "OperatorRefreshesStack: reads the stack again now, on this thread. Launches
+  nothing."
+  [sys id]
+  (stack/read! sys id))
 
 (defn read-stack-soon! [sys id] (stack/read-soon! sys id))
 
