@@ -13,7 +13,8 @@
 --
 -- Drafts are always counted and only listed when the operator asks for them:
 -- every list carries its own toggle, off whenever the page is opened.
--- Lists are ordered by most recent activity first.
+-- Lists are ordered by most recent activity first. In the operator's authored
+-- and assigned lists, the pull requests of one stack are kept together.
 
 use "../shared/access.allium" as access
 use "../shared/config.allium" as settings
@@ -72,12 +73,12 @@ surface MyWork {
 
 surface MyWorkGroupPage {
     -- One group of the operator's own business, in full: every pull request
-    -- in it, most recent activity first.
+    -- in it, most recent activity first, those of one stack side by side.
     facing operator: access/Operator
 
     context group: List<prs/PullRequest>
 
-    let listed = by_recent_activity(group)
+    let listed = by_recent_activity_and_stack(group)
     let drafts = group where facts.is_draft
 
     exposes:
@@ -91,6 +92,7 @@ surface MyWorkGroupPage {
             pull_request.facts.author
             pull_request.facts.is_draft
             pull_request.facts.updated_at
+            pull_request.facts.stack
             pull_request.head_check
             pull_request.is_approved
 
@@ -109,7 +111,28 @@ surface MyWorkGroupPage {
         -- nothing and saves nothing. It is off whenever the page is opened,
         -- and stays as the operator left it while a collection updates the
         -- page.
+
+    @guarantee StacksAreKeptTogether
+        -- On the authored and assigned pages, the pull requests of one stack
+        -- that are in the group follow one another, from the bottom of the
+        -- stack up. They stand where the most recently active of them would
+        -- stand alone; everything else keeps its order. Only pull requests of
+        -- the group are listed: the rest of the stack is neither shown nor
+        -- counted.
+
+    @guarantee NeighbouringStacksDifferInColour
+        -- Each stack kept together has a coloured border on its left, the
+        -- same for all its pull requests. The colours are the ten of d3's
+        -- category10 palette, given in the order of the list, hidden drafts
+        -- included, and starting over after the tenth, so two stacks next to each other never share
+        -- one. A colour belongs to the place in the list, not to the stack:
+        -- it can change when the list is reordered. A pull request in no
+        -- stack has no border.
 }
+
+open question "Do the other lists (to continue, addressed, aging, a member's page) keep stacks together too, or only authored and assigned?"
+
+open question "Does a pull request that is the only one of its stack in the list get a coloured border?"
 
 surface Aging {
     -- The pull requests open longer than the aging threshold: a count on the

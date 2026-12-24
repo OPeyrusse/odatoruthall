@@ -46,6 +46,12 @@ value ReviewFacts {
     reviewed_sha: String        -- the commit the reviewer looked at
 }
 
+value StackPlace {
+    -- Where a pull request stands in the GitHub stack it belongs to.
+    number: Integer             -- the stack's own number, in its repository
+    position: Integer           -- 1 at the bottom of the stack
+}
+
 value PullRequestFacts {
     title: String
     url: String
@@ -63,6 +69,7 @@ value PullRequestFacts {
     merged_at: Timestamp?
     commits: List<CommitFacts>      -- newest first
     reviews: List<ReviewFacts>      -- oldest first
+    stack: StackPlace?              -- null when it is in no stack
 }
 
 ------------------------------------------------------------
@@ -98,6 +105,14 @@ entity PullRequest {
     awaiting_rereview: reviewers_with_answered_change_requests(facts.reviews, facts.commits)
 
     is_open: facts.state = open
+
+    -- The same stack is the same number in the same repository. It is GitHub's
+    -- own stack, collected with the other facts, whether or not the operator
+    -- follows it in owldesk.
+    same_stack_as(other): facts.stack != null
+        and other.facts.stack != null
+        and repository = other.repository
+        and facts.stack.number = other.facts.stack.number
     age: now - facts.opened_at
 
     ------------------------------------------------------------
