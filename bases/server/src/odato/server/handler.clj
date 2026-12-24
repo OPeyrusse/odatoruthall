@@ -215,7 +215,9 @@
         (and (= :get request-method) (= 4 (count segments))
              (= ["sse" "gitdesk" "my"] (subvec segments 0 3)))
         (if-let [group (ui/my-work-group (nth segments 3))]
-          (sse/stream sys request {:relevant? sse/gitdesk-event?
+          (sse/stream sys request {:relevant? (if (ui/reviewable-group? group)
+                                                sse/my-work-event?
+                                                sse/gitdesk-event?)
                                    :fragment-fn #(ui/my-work-fragment % group)})
           (not-found sys "No such group of your work."))
 
@@ -242,6 +244,32 @@
           (if-let [pull-request (pull-request-by sys owner name number)]
             (html (ui/pull-request-page sys pull-request))
             (not-found sys "No such pull request in the snapshot.")))
+
+        ;; /gitdesk/pull-request/:owner/:name/:number/review/:group
+        ;; Asked for from a page of my work, which is where it answers.
+        (and (= :post request-method) (= 7 (count segments))
+             (= ["gitdesk" "pull-request"] (subvec segments 0 2)) (= "review" (nth segments 5)))
+        (let [[_ _ owner name number _ slug] segments
+              group (ui/my-work-group slug)
+              pull-request (pull-request-by sys owner name number)]
+          (if (and pull-request group (ui/reviewable-group? group))
+            (do (review/review-pull-request! sys (select-keys pull-request [:repository :number]))
+                (done request (str "/gitdesk/my/" slug)))
+            (not-found sys "No such pull request in the snapshot.")))
+
+        ;; /gitdesk/pull-request/:owner/:name/:number/review-stack/:group
+        ;; The same for the stack holding it.
+        (and (= :post request-method) (= 7 (count segments))
+             (= ["gitdesk" "pull-request"] (subvec segments 0 2)) (= "review-stack" (nth segments 5)))
+        (let [[_ _ owner name number _ slug] segments
+              group (ui/my-work-group slug)
+              {:keys [repository facts] :as pull-request} (pull-request-by sys owner name number)
+              stack-number (get-in facts [:stack :number])]
+          (if (and stack-number group (ui/reviewable-group? group))
+            (do (review/review-stack! sys (review/stack-id (assoc repository :number stack-number))
+                                      (select-keys pull-request [:repository :number]))
+                (done request (str "/gitdesk/my/" slug)))
+            (not-found sys "No such stack in the snapshot.")))
 
         ;; ----------------------------------------------------- stacks
         ;; /owldesk/stack/:owner/:name/:number

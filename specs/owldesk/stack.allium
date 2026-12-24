@@ -3,7 +3,8 @@
 -- Stacks — pull requests stacked on one another on GitHub, reviewed from the
 -- bottom up, as the operator gets to them.
 --
--- The operator pastes the link to any pull request of a stack. The
+-- The operator pastes the link to any pull request of a stack, or asks for the
+-- stack's review from gitdesk (../gitdesk/pull-request-review.allium). The
 -- installation asks GitHub which stack it belongs to, keeps the stack, and
 -- asks Owllie for a review of its lowest open pull requests -- the first
 -- three. It then waits: every further review is asked for by the operator,

@@ -221,6 +221,44 @@
                    (- (long (or (:number pull-request) 0)))]))
        vec))
 
+(defn latest-reviews
+  "The most recent review of every pull request reviewed, by its key."
+  [sys]
+  (into {} (map (fn [{:keys [pull-request reviews]}]
+                  [(pull-request-key pull-request) (first reviews)]))
+        (by-pull-request sys)))
+
+(defn- refusal-of [sys pull-request]
+  (:review-refusal/reason (db/entity-map (db/db (volatile sys)) :review-refusal/pull-request
+                                         (pull-request-key pull-request))))
+
+(defn- keep-refusal!
+  "Keeps why a review of the pull request was refused; nil forgets it."
+  [sys pull-request reason]
+  (db/put! (volatile sys) :review-refusal/pull-request (pull-request-key pull-request)
+           {:review-refusal/reason reason}))
+
+(defn with-reviews
+  "Where the review of each pull request stands (ReviewablePullRequest,
+  specs/gitdesk/pull-request-review.allium)."
+  [sys lines]
+  (let [latest (latest-reviews sys)]
+    (mapv (fn [{:keys [pull-request head-sha seen-at] :as line}]
+            (let [review (get latest (pull-request-key pull-request))
+                  reviewed? (= :done (:state review))
+                  read-sha (get-in review [:run :head-sha])]
+              (assoc line
+                     :review review
+                     :reviewed? reviewed?
+                     :in-review? (boolean (and review (active? review)))
+                     ;; A head commit seen before the review was asked for may
+                     ;; be older than the one the review read: it says nothing.
+                     :outdated? (boolean (and reviewed? read-sha head-sha seen-at
+                                              (> (long seen-at) (long (:asked-at review)))
+                                              (not= read-sha head-sha)))
+                     :refusal (refusal-of sys pull-request))))
+          lines)))
+
 ;; ---------------------------------------------------------------- launchers
 
 (defn launcher [sys kind] (get-in sys [:launchers kind]))
@@ -309,6 +347,8 @@
                          (get-in @details [:pull-request :title])
                          (assoc :review-launch/title (get-in @details [:pull-request :title]))
                          brain-ref (assoc :review-launch/brain-ref brain-ref))])
+        ;; Wherever it was asked for, it answers a refusal said earlier.
+        (keep-refusal! sys pull-request nil)
         (emit! sys {:type :review/launched :run-id run-id})
         (submit! sys #(fire! sys run-id))
         {:ok true :run-id run-id}))))
@@ -321,6 +361,17 @@
   (if-let [r (review sys run-id)]
     (launch! sys {:url (owllie/pull-request-url (:pull-request r)) :brain-ref brain-ref})
     {:ok false :refusal :no-such-review}))
+
+(defn review-pull-request!
+  "OperatorReviewsPullRequest, from a list of pull requests: answers as
+  `launch!` does, and keeps a refusal to be said on the pull request's line —
+  except that one is in flight already, which the line says by itself."
+  [sys pull-request]
+  (let [{:keys [refusal] :as outcome} (launch! sys {:url (owllie/pull-request-url pull-request)})]
+    (when (and refusal (not= :already-reviewing refusal))
+      (keep-refusal! sys pull-request refusal)
+      (emit! sys {:type :review/refused}))
+    outcome))
 
 ;; ------------------------------------------------------------------ polling
 

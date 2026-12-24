@@ -53,6 +53,14 @@
   (contains? #{"collection" "config" "connection" "budget" "installation" "access"}
              (namespace type)))
 
+(declare owldesk-event?)
+
+(defn my-work-event?
+  "What changes a page of my work leading to the reviews of its pull requests:
+  what changes gitdesk, and what changes a review."
+  [event]
+  (or (gitdesk-event? event) (owldesk-event? event)))
+
 (defn worklog-event?
   "What changes the timesheet: a scan, a task, entered time, and what Jira made
   of it."

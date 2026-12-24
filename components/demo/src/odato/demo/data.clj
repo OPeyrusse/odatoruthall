@@ -1,5 +1,6 @@
 (ns odato.demo.data
-  (:require [odato.pull-request.interface :as prs]
+  (:require [odato.demo.reviews :as reviews]
+            [odato.pull-request.interface :as prs]
             [odato.time.interface :as t]))
 
 (def configuration
@@ -11,6 +12,12 @@
          {:sha (format "%08x" (+ 1000 i (long (/ at 100000))))
           :committed-at (- at (* i (t/hours 3)))
           :check-rollup rollup})))
+
+(defn- at-reviewed-head
+  "The commits, the newest being the one the demo's reviews read: a review of
+  the pull request is up to date."
+  [commits]
+  (assoc-in commits [0 :sha] reviews/head-sha))
 
 (defn- observation [owner name number facts]
   {:repository {:owner owner :name name}
@@ -38,7 +45,7 @@
                       :opened-at (- now (t/days 2)) :updated-at (- now (t/hours 3))
                       :stack {:number 5 :position 1}
                       :comment-count 4
-                      :commits (commits 3 :success (- now (t/hours 3)))})
+                      :commits (at-reviewed-head (commits 3 :success (- now (t/hours 3))))})
         ;; Stuck: approved, and the last ten commits fail their checks.
         (observation "acme" "widget" 398
                      {:title "WID-71 Move the collector onto virtual threads"
@@ -77,18 +84,18 @@
                      {:title "WID-95 Measure each region once"
                       :author "ada" :stack {:number 3 :position 2}
                       :opened-at (- now (t/days 2)) :updated-at (- now (t/hours 26))
-                      :commits (commits 2 :success (- now (t/hours 26)))})
+                      :commits (at-reviewed-head (commits 2 :success (- now (t/hours 26))))})
         (observation "acme" "widget" 432
                      {:title "WID-95 Lay out regions side by side"
                       :author "ada" :stack {:number 3 :position 3}
                       :opened-at (- now (t/days 2)) :updated-at (- now (t/hours 1))
-                      :commits (commits 3 :pending (- now (t/hours 1)))})
+                      :commits (at-reviewed-head (commits 3 :pending (- now (t/hours 1))))})
         ;; In no stack.
         (observation "acme" "widget" 409
                      {:title "WID-79 Drop the unused icons"
                       :author "ada"
                       :opened-at (- now (t/days 3)) :updated-at (- now (t/hours 9))
-                      :commits (commits 1 :success (- now (t/hours 9)))})
+                      :commits (at-reviewed-head (commits 1 :success (- now (t/hours 9))))})
         ;; Someone else's, waiting on the operator's review.
         (observation "acme" "widget" 418
                      {:title "WID-90 Say which sources failed to refresh"
@@ -113,7 +120,7 @@
                      :author "margaret" :assignees #{"ada"}
                      :opened-at (- now (t/days 4)) :updated-at (- now (t/hours 12))
                      :comment-count 3
-                     :commits (commits 5 :pending (- now (t/hours 12)))})]
+                     :commits (at-reviewed-head (commits 5 :pending (- now (t/hours 12))))})]
 
       :recently-merged
       [(observation "acme" "widget" 407
