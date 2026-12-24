@@ -62,6 +62,12 @@
       (map? d) [(get step-statuses (:status d) :done) d]
       :else nil)))
 
+(defn- step-type
+  "What a step's result is: `:report`, a text to read as it is, or `:blocks`
+  when the process does not say, or says a type not known here."
+  [step]
+  (if (= "report" (:type step)) :report :blocks))
+
 (defn steps
   "The steps of a process, phase by phase, each with the state read from its
   file and from where the run stands (specs/owldesk/review.allium,
@@ -81,6 +87,7 @@
         :id (str (:id step))
         :title (or (:title step) (:id step))
         :file (:file step)
+        :type (step-type step)
         :result result
         :state (cond
                  result-state result-state

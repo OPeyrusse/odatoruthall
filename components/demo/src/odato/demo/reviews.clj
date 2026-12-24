@@ -17,7 +17,8 @@
 (def phases
   [["prepare" "Preparation" [["inputs" "Inputs"]]]
    ["phase1" "Phase 1" [["intent-reader" "Intent reader"] ["general-rules" "General rules"]
-                        ["edge-case-tests" "Edge-case tests"] ["impact" "Impact"] ["naming" "Naming"]]]
+                        ["edge-case-tests" "Edge-case tests"] ["impact" "Impact"] ["naming" "Naming"]
+                        ["test-changes" "Test changes"]]]
    ["phase2" "Phase 2" [["intent-comparator" "Intent comparator"] ["concurrency" "Concurrency"]
                         ["performance" "Performance"]]]
    ["synthesis" "Synthesis" [["synthesis" "Summary"]]]])
@@ -27,6 +28,7 @@
 (def ^:private agent-models
   {"intent-reader" "sonnet · high" "general-rules" "sonnet · medium"
    "edge-case-tests" "sonnet · high" "impact" "sonnet · high" "naming" "sonnet · medium"
+   "test-changes" "sonnet · high"
    "intent-comparator" "sonnet · medium" "concurrency" "opus · high" "performance" "sonnet · medium"
    "synthesis" "sonnet · medium"})
 
@@ -132,7 +134,8 @@
    :phases (vec (for [[id title steps] phases]
                   {:id id :title title
                    :steps (vec (for [[step-id step-title ext] steps]
-                                 {:id step-id :title step-title :file (step-path step-id ext)}))}))})
+                                 (cond-> {:id step-id :title step-title :file (step-path step-id ext)}
+                                   (= "test-changes" step-id) (assoc :type "report"))))}))})
 
 (defn status-file [state updated-ms error headline]
   {:state state :updated_at (iso updated-ms) :error error :headline (or headline [])})
@@ -249,7 +252,16 @@
     "intent-comparator" [{:type "markdown" :text "**Status:** minor gaps"}]
     []))
 
-(defn agent-step [agent]
+(def ^:private test-changes
+  "What Owllie's test-changes report looks like."
+  (str "## Added (5)\n\n"
+       "`SnapshotCacheTest` (new)\n- `loadsOncePerKey`\n- `expiresAfterTheTtl` ×3\n- `warmsEveryKey`\n\n"
+       "`RendererTest` (was `RenderTest`)\n- `reusesTheCachedSnapshot`\n\n"
+       "`ThemeTest`\n- `readsAColour` +2 cases\n\n"
+       "## Removed (1)\n\n`RendererTest`\n- `keepsTheLastSnapshot`\n\n"
+       "## Disabled (1)\n\n`BootControllerTest`\n- `startsWithinASecond`"))
+
+(defn- findings-step [agent]
   (let [findings (get agent-findings agent [])
         counts (frequencies (map (comp :value :status) findings))]
     {:status "done"
@@ -264,6 +276,13 @@
                (seq findings) (conj {:type "findings" :title "Findings" :items findings})
                (empty? findings) (conj {:type "markdown" :text "Nothing to report."})
                (= agent "edge-case-tests") (conj {:type "markdown" :text "**Limitations**\n\n- Diff coverage not provided."}))}))
+
+(defn agent-step [agent]
+  (if (= "test-changes" agent)
+    {:status "done" :title "Test changes"
+     :meta [{:label "Model" :value (agent-models agent)} {:label "Duration" :value "1 min 05 s · 1 attempt"}]
+     :blocks [{:type "markdown" :text test-changes}]}
+    (findings-step agent)))
 
 (defn synthesis-step []
   {:status "done" :title "Summary"
@@ -307,7 +326,7 @@
 (defn stalled-run [pr run-id at]
   (merge (base-files pr run-id)
          {"owllie/status.json" (write (status-file "running" (+ at (t/minutes 6)) nil nil))}
-         (into {} (for [a (take 5 agents)] [(step-path a nil) (write (agent-step a))]))))
+         (into {} (for [a (take 6 agents)] [(step-path a nil) (write (agent-step a))]))))
 
 ;; ----------------------------------------------------------------- the seed
 
@@ -420,9 +439,9 @@
            (step! (merge {(step-path "inputs" nil) (write (inputs-step pr))} (status "running" nil)))
            (step! (merge (into {} (for [a (take 3 agents)] [(step-path a nil) (write (agent-step a))]))
                          (status "running" nil)))
-           (step! (merge (into {} (for [a (drop 3 (take 5 agents))] [(step-path a nil) (write (agent-step a))]))
+           (step! (merge (into {} (for [a (drop 3 (take 6 agents))] [(step-path a nil) (write (agent-step a))]))
                          (status "running" nil)))
-           (step! (merge (into {} (for [a (drop 5 agents)] [(step-path a nil) (write (agent-step a))]))
+           (step! (merge (into {} (for [a (drop 6 agents)] [(step-path a nil) (write (agent-step a))]))
                          (status "running" nil)))
            (step! (merge {(step-path "synthesis" nil) (write (synthesis-step)) "owllie/report.md" "# Report\n"}
                          (status "done" headline)))

@@ -91,7 +91,8 @@
   `:never-started` or `:unreadable`. `:run` holds what the branch says:
   `:process`, `:status`, `:state`, `:updated-at`, `:error`, `:headline`,
   `:summary-step`, and `:steps`, each `{:phase :phase-title :id :title :file
-  :state :result}`, `:state` among `:done :failed :skipped :running :pending
+  :type :state :result}`, `:type` `:blocks` or `:report` (a text with nothing
+  to judge), `:state` among `:done :failed :skipped :running :pending
   :not-run :unreadable` and `:result` the step's file (`{:markdown ...}` for
   markdown)."
   [sys]

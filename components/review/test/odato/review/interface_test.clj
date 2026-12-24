@@ -184,7 +184,7 @@
       (let [done (review/review sys (:done ids))]
         (is (= (:title pr-412) (:title done)))
         (is (= "synthesis" (get-in done [:run :summary-step])))
-        (is (= 10 (count (get-in done [:run :steps]))) "the process the branch describes")
+        (is (= 11 (count (get-in done [:run :steps]))) "the process the branch describes")
         (is (every? #{:done} (map :state (get-in done [:run :steps]))))
         (is (seq (review/findings done)))
         (is (= "diff_too_large" (get-in (review/review sys (:failed ids)) [:run :error :code])))
@@ -225,8 +225,8 @@
         process {:schema "owllie-run/2" :title "Something new" :summary_step "verdict"
                  :pull_request {:url "https://github.com/acme/widget/pull/412"}
                  :phases [{:id "one" :title "One"
-                           :steps [{:id "notes" :title "Notes" :file "owllie/steps/notes.md"}
-                                   {:id "odd" :title "Odd" :file "owllie/steps/odd.json"}
+                           :steps [{:id "notes" :title "Notes" :type "report" :file "owllie/steps/notes.md"}
+                                   {:id "odd" :title "Odd" :type "hologram" :file "owllie/steps/odd.json"}
                                    {:id "late" :title "Late" :file "owllie/steps/late.json"}]}
                           {:id "two" :title "Two"
                            :steps [{:id "verdict" :title "Verdict" :file "owllie/steps/verdict.json"}]}]}
@@ -242,6 +242,9 @@
     (let [r (review/review sys run-id)
           states (into {} (map (juxt :id :state) (get-in r [:run :steps])))]
       (is (= "Something new" (:title r)))
+      (is (= {"notes" :report "odd" :blocks "late" :blocks "verdict" :blocks}
+             (into {} (map (juxt :id :type) (get-in r [:run :steps]))))
+          "a step with no type, or one not known here, is blocks")
       (is (= {"notes" :done "odd" :running "late" :running "verdict" :done} states)
           "a step without a readable file, in the first phase still waiting, is running")
       (is (= "# Notes\n\nAnything." (get-in (first (get-in r [:run :steps])) [:result :markdown]))))
