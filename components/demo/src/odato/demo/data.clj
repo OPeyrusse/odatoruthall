@@ -36,6 +36,7 @@
                       :requested-reviewers #{"grace"}
                       :labels #{"performance"}
                       :opened-at (- now (t/days 2)) :updated-at (- now (t/hours 3))
+                      :stack {:number 5 :position 1}
                       :comment-count 4
                       :commits (commits 3 :success (- now (t/hours 3)))})
         ;; Stuck: approved, and the last ten commits fail their checks.
@@ -50,6 +51,7 @@
         (observation "acme" "widget" 351
                      {:title "WID-40 Rework the settings surface"
                       :author "linus" :assignees #{"linus" "ada"}
+                      :stack {:number 6 :position 2}
                       :opened-at (- now (t/days 22)) :updated-at (- now (t/days 2))
                       :comment-count 19
                       :commits (commits 4 :success (- now (t/days 2)))
@@ -67,8 +69,26 @@
         (observation "acme" "widget" 425
                      {:title "WID-95 Sketch the Turso persistence seam"
                       :author "ada" :is-draft true
+                      :stack {:number 5 :position 2}
                       :opened-at (- now (t/hours 20)) :updated-at (- now (t/hours 6))
                       :commits (commits 1 :pending (- now (t/hours 6)))})
+        ;; A stack, active at different times: listed together all the same.
+        (observation "acme" "widget" 431
+                     {:title "WID-95 Measure each region once"
+                      :author "ada" :stack {:number 3 :position 2}
+                      :opened-at (- now (t/days 2)) :updated-at (- now (t/hours 26))
+                      :commits (commits 2 :success (- now (t/hours 26)))})
+        (observation "acme" "widget" 432
+                     {:title "WID-95 Lay out regions side by side"
+                      :author "ada" :stack {:number 3 :position 3}
+                      :opened-at (- now (t/days 2)) :updated-at (- now (t/hours 1))
+                      :commits (commits 3 :pending (- now (t/hours 1)))})
+        ;; In no stack.
+        (observation "acme" "widget" 409
+                     {:title "WID-79 Drop the unused icons"
+                      :author "ada"
+                      :opened-at (- now (t/days 3)) :updated-at (- now (t/hours 9))
+                      :commits (commits 1 :success (- now (t/hours 9)))})
         ;; Someone else's, waiting on the operator's review.
         (observation "acme" "widget" 418
                      {:title "WID-90 Say which sources failed to refresh"

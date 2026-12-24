@@ -67,11 +67,24 @@
                 :data-text (str "$" signal " ? 'Hide drafts' : 'Show " (plural n "draft") "'")}
        (str "Show " (plural n "draft"))])))
 
-(defn- pr-row [now-ms signal pull-request]
+(def ^:private stack-colours
+  "d3's category10."
+  ["#1f77b4" "#ff7f0e" "#2ca02c" "#d62728" "#9467bd"
+   "#8c564b" "#e377c2" "#7f7f7f" "#bcbd22" "#17becf"])
+
+(defn- colours-by-stack
+  "A colour for each stack, in the order the list shows them: two that follow
+  each other never share one."
+  [pull-requests]
+  (zipmap (distinct (keep prs/stack-key pull-requests)) (cycle stack-colours)))
+
+(defn- pr-row [now-ms signal colour pull-request]
   [:li (cond-> {:class row-class}
+         ;; Drawn inside the row, so its text stays aligned with the others'.
+         colour (assoc :style (str "box-shadow: inset 4px 0 0 " colour))
          ;; Hidden before Datastar runs too, so a draft is never listed unasked.
-         (draft? pull-request) (assoc :style "display: none"
-                                      :data-show (str "$" signal)))
+         (draft? pull-request) (-> (update :style #(str "display: none" (when % (str "; " %))))
+                                   (assoc :data-show (str "$" signal))))
    [:div {:class "flex flex-wrap items-baseline gap-x-2 gap-y-1"}
     [:a {:href (pr-href pull-request)
          :class "font-medium text-slate-900 hover:underline dark:text-slate-100"}
@@ -93,12 +106,13 @@
 (defn- pr-rows
   "A list's pull requests, drafts hidden until its toggle shows them, then what
   to say when nothing else is in it. Every row carries its own top border, so
-  the hidden ones leave no stray line behind."
-  [now-ms signal pull-requests empty-message]
+  the hidden ones leave no stray line behind. `colours` gives the border of the
+  stacks, by their key."
+  [now-ms signal colours pull-requests empty-message]
   (let [only-drafts? (and (seq pull-requests) (every? draft? pull-requests))]
     (list
      (when (seq pull-requests)
-       [:ul (map #(pr-row now-ms signal %) pull-requests)])
+       [:ul (map #(pr-row now-ms signal (get colours (prs/stack-key %)) %) pull-requests)])
      (when-not (some (complement draft?) pull-requests)
        [:div (cond-> {:class separated}
                only-drafts? (assoc :data-show (str "!$" signal)))
@@ -111,7 +125,7 @@
     [:div {:class "flex items-center gap-2"}
      (drafts-toggle signal pull-requests)
      [:span {:class parts/muted} (str (count pull-requests))]]]
-   (pr-rows now-ms signal pull-requests empty-message)])
+   (pr-rows now-ms signal nil pull-requests empty-message)])
 
 ;; ------------------------------------------------------------- the surfaces
 
@@ -153,13 +167,13 @@
   (filterv :aging? pull-requests))
 
 (defn- listed
-  "The lists the dashboard shows: most recent activity first, and each pull
+  "The lists the dashboard shows: in the order `ordering` gives, and each pull
   request once however many groups claim it."
-  [& groups]
+  [ordering & groups]
   (->> (apply concat groups)
        (reduce (fn [acc pull-request] (assoc acc (:ident pull-request) pull-request)) {})
        vals
-       prs/by-recent-activity
+       ordering
        vec))
 
 ;; --------------------------------------------------------- collection status
@@ -239,9 +253,12 @@
 (defn- collection-card
   "A card listing one collection of pull requests: its heading, how many it
   holds and how many of them are drafts, with the toggle showing those, then
-  the pull requests, most recent activity first."
-  [now-ms signal heading pull-requests empty-message]
-  (let [pull-requests (listed pull-requests)
+  the pull requests, most recent activity first. With `stacks?`, those of one
+  stack are kept together, with a coloured border on their left."
+  [now-ms signal heading pull-requests empty-message & {:keys [stacks?]}]
+  (let [pull-requests (listed (if stacks? prs/by-recent-activity-and-stack prs/by-recent-activity)
+                              pull-requests)
+        colours (when stacks? (colours-by-stack pull-requests))
         drafts (count (filter draft? pull-requests))]
     [:section (merge {:class parts/card} (drafts-signal signal))
      [:div {:class "flex flex-col gap-1 px-4 py-4"}
@@ -251,7 +268,7 @@
         (plural (count pull-requests) "pull request")
         (when (pos? drafts) (str " · " (plural drafts "draft")))]
        (drafts-toggle signal pull-requests)]]
-     (pr-rows now-ms signal pull-requests empty-message)]))
+     (pr-rows now-ms signal colours pull-requests empty-message)]))
 
 (def ^:private page-title "text-2xl font-semibold tracking-tight")
 
@@ -288,7 +305,8 @@
 
 (defn my-work-page
   "One group of the operator's own business, in full: every pull request in
-  it, most recent activity first, drafts once the operator shows them."
+  it, most recent activity first, drafts once the operator shows them. The
+  authored and assigned ones keep the pull requests of a stack together."
   [sys {:keys [group title empty]}]
   (let [now-ms (t/now-ms (:clock sys))
         operator (access/operator-login sys)]
@@ -298,7 +316,8 @@
                       (get (my-work operator (collector/pull-requests sys)) group)
                       (if operator
                         empty
-                        "No valid GitHub credential, so there is no \"me\" yet."))]))
+                        "No valid GitHub credential, so there is no \"me\" yet.")
+                      :stacks? (contains? #{:authored :assigned} group))]))
 
 ;; ------------------------------------------------------------------- aging
 

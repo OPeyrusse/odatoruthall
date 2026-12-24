@@ -52,3 +52,14 @@
   "Most recent activity first, which is how every list on the dashboard reads."
   [views]
   (core/by-recent-activity views))
+
+(defn stack-key
+  "What the pull requests of one GitHub stack share, or nil for one in none."
+  [view]
+  (core/stack-key view))
+
+(defn by-recent-activity-and-stack
+  "Most recent activity first, the pull requests of one stack following one
+  another from the bottom up, where the most recently active of them stands."
+  [views]
+  (core/by-recent-activity-and-stack views))

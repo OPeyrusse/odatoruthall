@@ -377,7 +377,21 @@ These settle worklog:
 - **A layer's review is an ordinary review**, found by its pull request. The
   stack adds no launcher, no branch layout and no request field.
 
-## 7quinquies. owldesk step types — decisions taken
+## 7quinquies. gitdesk stacks — decisions taken
+
+- **Membership comes with the collection.** GitHub's GraphQL API gives a pull
+  request its `stack { number }` and `stackEntry { position }`: two more fields
+  in the queries already sent, no request more, and no need to follow the stack
+  in owldesk.
+- **A stack is drawn, not folded.** Its pull requests are neighbouring rows with
+  a coloured left border, which a pull request alone of its stack in the list
+  has too. No heading, no menu.
+- **Only in the operator's authored and assigned lists.** The other lists keep
+  their order of activity.
+- **Colours go by place in the list**, d3's category10 in turn, because a colour
+  drawn from the stack's number could be its neighbour's too.
+
+## 7sexies. owldesk step types — decisions taken
 
 - **A step has a type**, `blocks` or `report`, written by Owllie in
   `process.json` next to the step's title and file. `report` is a text shown
