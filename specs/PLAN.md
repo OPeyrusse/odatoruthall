@@ -387,9 +387,8 @@ These settle worklog:
 - **Nothing to migrate.** A missing or unknown type reads as `blocks`, and an
   installation that ignores the field still shows a report's markdown. Owllie
   and owldesk can be updated in either order.
-- **The first report is the test changes**: the tests a pull request adds and
-  removes, specified in Owllie's `shared/test-changes.md`, where its open
-  questions are.
+- **The first report is the test changes**: the tests a pull request adds,
+  removes and disables, specified in Owllie's `shared/test-changes.md`.
 
 ## 8. Questions still open
 

@@ -343,9 +343,9 @@ surface ReviewPage {
         -- with the reason.
 
     @guarantee ReportsAreReadAsText
-        -- A step of type report -- the tests a pull request adds and
-        -- removes, for one -- has its view among the others, and shows its
-        -- markdown alone: no severity, no count of findings, no mark, no
+        -- A step of type report -- the tests a pull request adds, removes
+        -- and disables, for one -- has its view among the others, and shows
+        -- its markdown alone: no severity, no count of findings, no mark, no
         -- remark on a part of it, and none of what the step says about
         -- itself, unless it failed or was skipped, which is said with the
         -- reason. A report counts in no headline.
