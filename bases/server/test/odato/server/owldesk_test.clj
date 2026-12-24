@@ -4,7 +4,9 @@
   (:require [clojure.data.json :as json]
             [clojure.string :as str]
             [clojure.test :refer [deftest is testing]]
+            [odato.collector.interface :as collector]
             [odato.demo.reviews :as demo]
+            [odato.fixtures :as fix]
             [odato.github.interface]
             [odato.owllie.interface :as owllie]
             [odato.review.interface :as review]
@@ -342,3 +344,87 @@
     (is (= 404 (:status (POST sys "/owldesk/stack/acme/widget/8/review/4" ""))))
     (POST sys "/owldesk/stack/acme/widget/7/remove" "" {})
     (is (= 404 (:status (GET sys "/owldesk/stack/acme/widget/7"))))))
+
+(defn- row
+  "The line of a page listing the pull request titled `title`."
+  [body title]
+  (first (filter #(str/includes? % title) (re-seq #"<li [^>]*>(?:(?!</li>).)*</li>" body))))
+
+(deftest a-pull-request-is-reviewed-from-my-lists
+  (let [observed (fn [number author title sha]
+                   (fix/observation {:number number :author author :title title :assignees #{"ada"}
+                                     :updated-at now :opened-at (- now (t/days 1))
+                                     :commits [{:sha sha :committed-at (- now (t/days 1))
+                                                :check-rollup :success}]}))
+        pulls [(observed 1 "ada" "Mine" "sha1") (observed 2 "grace" "Theirs" "sha2")]
+        sys (testing/configured!
+             {:github {:login "ada"
+                       :pull-requests {:repository-pull-requests {"acme/widget" pulls}
+                                       :mentions [] :recently-merged []}
+                       :repositories {"activeviam/owllie-results" {:files #{".owllie-results"}}}
+                       :pull-request-details {"acme/widget#1" {:title "Mine" :author "ada" :state :open}
+                                              "acme/widget#2" {:title "Theirs" :author "grace" :state :open}}}})
+        sys (assoc sys :launchers {:scheduled-task (owllie/mock-launcher (fn [_] {:session-url "s"}))})
+        page #(:body (GET sys (str "/gitdesk/my/" %)))
+        ask (fn [number slug] (str "/gitdesk/pull-request/acme/widget/" number "/review/" slug))
+        finish! (fn [sha]
+                  (let [branch (get-in (first (review/reviews sys)) [:launch :branch])]
+                    (odato.github.interface/mock-write-branch!
+                     (:github sys) {:owner "activeviam" :name "owllie-results"} branch
+                     {"owllie/process.json" (json/write-str {:schema "owllie-run/2" :phases []
+                                                             :pull_request {:head_sha sha}})
+                      "owllie/status.json" (json/write-str {:state "done" :updated_at (t/format-instant now)})})
+                    (review/read-results! sys)))]
+    (review/ensure-defaults! sys)
+    (collector/collect! sys :manual)
+    (testing "while nothing could launch a review, the button says why"
+      (is (re-find #"<button[^>]*disabled" (row (page "assigned") "Theirs")))
+      (is (str/includes? (row (page "assigned") "Theirs") "No results repository is set"))
+      (testing "and a review asked for all the same is refused on its line, on that line only"
+        (is (= 204 (:status (POST sys (ask 2 "assigned") ""))))
+        (is (str/includes? (row (page "assigned") "Theirs") "Review refused."))
+        (is (not (str/includes? (row (page "authored") "Mine") "Review refused.")))))
+    (POST sys "/settings/owldesk" settings-form)
+    (testing "each list has a button per pull request, the others none"
+      (is (str/includes? (row (page "authored") "Mine") (ask 1 "authored")))
+      (is (str/includes? (row (page "assigned") "Theirs") (ask 2 "assigned")))
+      (is (str/includes? (page "to-continue") "Mine"))
+      (is (not (str/includes? (page "to-continue") "/review/")))
+      (is (not (str/includes? (:body (GET sys "/gitdesk/member/ada")) "/review/"))))
+    (testing "a page that leads to no review, or a pull request not collected, launches nothing"
+      (is (= 404 (:status (POST sys (ask 1 "to-continue") ""))))
+      (is (= 404 (:status (POST sys (ask 9 "authored") ""))))
+      (is (empty? (review/reviews sys))))
+    (testing "without scripts, the click comes back to the list"
+      (let [response (POST sys (ask 2 "assigned") "" {})]
+        (is (= [303 "/gitdesk/my/assigned"] [(:status response) (get-in response [:headers "location"])]))))
+    (testing "in flight, the line leads to the review and has no button; the refusal is gone"
+      (let [line (row (page "assigned") "Theirs")]
+        (is (str/includes? line (str "/owldesk/review/" (:run-id (first (review/reviews sys))))))
+        (is (str/includes? line "starting"))
+        (is (not (str/includes? line "<button")))
+        (is (not (str/includes? line "Review refused.")))))
+    (testing "a second click launches nothing and adds nothing to the line"
+      (POST sys (ask 2 "assigned") "")
+      (is (= 1 (count (review/reviews sys))))
+      (is (not (str/includes? (row (page "assigned") "Theirs") "Review refused."))))
+    (testing "done, having read a commit newer than the snapshot: not marked"
+      (testing/tick! sys (t/minutes 2))
+      (finish! "sha3")
+      (let [line (row (page "assigned") "Theirs")]
+        (is (str/includes? line "Open the review"))
+        (is (not (str/includes? line "changed since its review")))
+        (is (not (str/includes? line "<button")))))
+    (testing "collected since, on another commit: marked, and the button is back"
+      (collector/collect! sys :manual)
+      (let [line (row (page "assigned") "Theirs")]
+        (is (str/includes? line "Open the review"))
+        (is (str/includes? line "changed since its review"))
+        (is (str/includes? line "Review again"))))
+    (testing "a review that never started leaves the button and the way to it"
+      (POST sys (ask 1 "authored") "")
+      (testing/tick! sys (t/minutes 6))
+      (let [line (row (page "authored") "Mine")]
+        (is (str/includes? line "never started"))
+        (is (str/includes? line "Open the review"))
+        (is (str/includes? line "Review again"))))))

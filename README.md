@@ -118,7 +118,10 @@ described in Owllie's README. Here:
    `activeviam/owllie-results`) and save: it is checked at once, and the
    badge in the header turns to *owllie ready*.
 3. Paste a pull request link in **owldesk**, or use *Review with Owllie* on a
-   pull request in gitdesk. To review it again — after a push, or with
+   pull request in gitdesk. gitdesk's *authored* and *assigned* pages lead from
+   each pull request to its latest review, or have a button asking for one: when
+   there is none, when it did not end, or when the pull request changed since
+   (known at the next collection). To review it again — after a push, or with
    another brain ref — use *Run again* on its review page; the list shows one
    line per pull request with its latest run, and the review page's *Run*
    picker moves between the runs.

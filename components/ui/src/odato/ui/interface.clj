@@ -38,6 +38,11 @@
   [slug]
   (gitdesk/my-work-group slug))
 
+(defn reviewable-group?
+  "Whether the page of a group leads to the reviews of its pull requests."
+  [group]
+  (gitdesk/reviewable-group? (:group group)))
+
 (defn my-work-page [sys group]
   (document (layout/page sys {:title (:label group) :section :gitdesk}
                          [:div {:data-on-load (str "@get('/sse/gitdesk/my/" (:slug group) "')")}

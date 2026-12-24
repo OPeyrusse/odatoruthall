@@ -320,6 +320,11 @@
                       :title "WID-40 Rework the settings surface"}
    "acme/gear#77" {:owner "acme" :name "gear" :number 77 :author "margaret" :state :merged
                    :title "GER-9 Split the quote builder"}
+   ;; Never reviewed: asked for from gitdesk's authored and assigned pages.
+   "acme/widget#409" {:owner "acme" :name "widget" :number 409 :author "ada" :state :open
+                      :title "WID-79 Drop the unused icons"}
+   "acme/gear#81" {:owner "acme" :name "gear" :number 81 :author "margaret" :state :open
+                   :title "GER-15 Name the orphans in the day view"}
    ;; The layers of the demo's stack, from the bottom up.
    "acme/widget#430" {:owner "acme" :name "widget" :number 430 :author "ada" :state :merged
                       :title "WID-95 Name the layout's regions"}

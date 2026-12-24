@@ -123,7 +123,7 @@
    :no-such-layer "That pull request is no longer in the stack."
    :layer-not-open "That pull request is no longer open."})
 
-(defn- readiness
+(defn readiness
   "What would refuse a review before the operator types anything."
   [sys]
   (let [in-force (review/settings sys)
@@ -319,6 +319,34 @@
     :closed (parts/chip "closed" :red)
     (if draft (parts/chip "draft" :neutral) (parts/chip "open" :green))))
 
+(defn review-standing
+  "Where the latest review of a pull request stands, what it found and the way
+  to it; or that there is none."
+  [sys review]
+  (if review
+    (list (state-chip review)
+          [:a {:href (review-href (:run-id review)) :class "underline"} "Open the review"]
+          [:span {:class parts/muted} "asked " (parts/relative-time (now sys) (:asked-at review))]
+          (headline review))
+    [:span {:class parts/muted} "not reviewed"]))
+
+(defn refusal-line [refusal]
+  (when refusal
+    [:p {:class "text-sm text-rose-700 dark:text-rose-300"}
+     "Review refused. " (get refusal-text refusal (parts/humanise refusal))]))
+
+(def outdated-chip (parts/chip "changed since its review" :amber))
+
+(defn review-button
+  "The form asking for a review at `action`, disabled while `blocker` says what
+  would refuse it."
+  [action blocker review]
+  [:form {:method "post" :action action
+          :data-on-submit (str "@post('" action "')")}
+   [:button {:type "submit" :disabled (some? blocker) :title blocker
+             :class (if review parts/button parts/primary-button)}
+    (if review "Review again" "Review")]])
+
 (defn- layer-row [sys stack blocker {:keys [position number title pull-request review] :as layer}]
   [:li {:class (str "flex flex-wrap items-center gap-3 px-4 py-3 " separated)}
    [:span {:class (str parts/faint " w-5 text-right font-mono")} position]
@@ -330,23 +358,12 @@
      [:span {:class parts/faint} (str "#" number)]
      (layer-state-chip layer)
      (when (:new? layer) (parts/chip "new" :sky))
-     (when (:outdated? layer) (parts/chip "changed since its review" :amber))]
+     (when (:outdated? layer) outdated-chip)]
     [:div {:class "flex flex-wrap items-center gap-x-3 gap-y-1 text-sm"}
-     (if review
-       (list (state-chip review)
-             [:a {:href (review-href (:run-id review)) :class "underline"} "Open the review"]
-             [:span {:class parts/muted} "asked " (parts/relative-time (now sys) (:asked-at review))]
-             (headline review))
-       [:span {:class parts/muted} "not reviewed"])]
-    (when-let [refusal (:refusal layer)]
-      [:p {:class "text-sm text-red-700 dark:text-red-300"}
-       "Review refused. " (get refusal-text refusal (parts/humanise refusal))])]
+     (review-standing sys review)]
+    (refusal-line (:refusal layer))]
    (when (and (= :open (:state layer)) (not (:in-review? layer)))
-     (let [action (str (stack-href stack) "/review/" number)]
-       [:form {:method "post" :action action :data-on-submit (str "@post('" action "')")}
-        [:button {:type "submit" :disabled (some? blocker) :title blocker
-                  :class (if review parts/button parts/primary-button)}
-         (if review "Review again" "Review")]]))])
+     (review-button (str (stack-href stack) "/review/" number) blocker review))])
 
 (defn stack-page
   "One stack: its layers from the bottom up, where each one's review stands,

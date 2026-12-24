@@ -30,3 +30,9 @@
     (is (not (relevant? {:type :worklog/time-drafted :day monday :entry "e"})))
     (is (not (relevant? {:type :work-item/known :key "XYZ-9"})))
     (is (not (relevant? {:type :collection/completed})))))
+
+(deftest a-list-leading-to-reviews-follows-them
+  (is (sse/my-work-event? {:type :review/fired}))
+  (is (sse/my-work-event? {:type :collection/succeeded}))
+  (is (not (sse/my-work-event? {:type :worklog/changed})))
+  (is (not (sse/gitdesk-event? {:type :review/fired})) "the other gitdesk pages do not"))

@@ -58,13 +58,6 @@
   (:stack-refusal/reason (db/entity-map (db/db (volatile sys)) :stack-refusal/id
                                         (refusal-id id pull-request))))
 
-(defn- latest-reviews
-  "The most recent review of every pull request reviewed, by its key."
-  [sys]
-  (into {} (map (fn [{:keys [pull-request reviews]}]
-                  [(core/pull-request-key pull-request) (first reviews)]))
-        (core/by-pull-request sys)))
-
 (defn- layer-view [sys id repository added-at latest layer]
   (let [pull-request {:repository repository :number (:number layer)}
         review (get latest (core/pull-request-key pull-request))
@@ -95,7 +88,7 @@
 (defn stacks
   "Every stack, the most recently added first."
   [sys]
-  (let [latest (latest-reviews sys)]
+  (let [latest (core/latest-reviews sys)]
     (->> (rows sys)
          (map #(view sys latest %))
          (sort-by (juxt (comp - :added-at) :id))
@@ -103,7 +96,7 @@
 
 (defn stack [sys id]
   (when-let [r (row sys (str/lower-case (str id)))]
-    (view sys (latest-reviews sys) r)))
+    (view sys (core/latest-reviews sys) r)))
 
 ;; ---------------------------------------------------------------- launching
 

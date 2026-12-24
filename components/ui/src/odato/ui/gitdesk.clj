@@ -11,7 +11,9 @@
             [odato.collector.interface :as collector]
             [odato.config.interface :as config]
             [odato.pull-request.interface :as prs]
+            [odato.review.interface :as review]
             [odato.time.interface :as t]
+            [odato.ui.owldesk :as owldesk]
             [odato.ui.parts :as parts]))
 
 (defn- pr-href [pull-request]
@@ -78,7 +80,7 @@
   [pull-requests]
   (zipmap (distinct (keep prs/stack-key pull-requests)) (cycle stack-colours)))
 
-(defn- pr-row [now-ms signal colour pull-request]
+(defn- pr-row [now-ms signal colour review-line pull-request]
   [:li (cond-> {:class row-class}
          ;; Drawn inside the row, so its text stays aligned with the others'.
          colour (assoc :style (str "box-shadow: inset 4px 0 0 " colour))
@@ -101,18 +103,20 @@
     (parts/check-chip (:head-check pull-request))
     (when (:approved? pull-request) (parts/chip "approved" :green))
     (when (seq (:change-requests pull-request)) (parts/chip "changes requested" :amber))
-    (classification-chips pull-request)]])
+    (classification-chips pull-request)]
+   (when review-line (review-line pull-request))])
 
 (defn- pr-rows
   "A list's pull requests, drafts hidden until its toggle shows them, then what
   to say when nothing else is in it. Every row carries its own top border, so
   the hidden ones leave no stray line behind. `colours` gives the border of the
-  stacks, by their key."
-  [now-ms signal colours pull-requests empty-message]
+  stacks, by their key; `review-line`, when there is one, what a row says of its
+  pull request's review."
+  [now-ms signal colours review-line pull-requests empty-message]
   (let [only-drafts? (and (seq pull-requests) (every? draft? pull-requests))]
     (list
      (when (seq pull-requests)
-       [:ul (map #(pr-row now-ms signal (get colours (prs/stack-key %)) %) pull-requests)])
+       [:ul (map #(pr-row now-ms signal (get colours (prs/stack-key %)) review-line %) pull-requests)])
      (when-not (some (complement draft?) pull-requests)
        [:div (cond-> {:class separated}
                only-drafts? (assoc :data-show (str "!$" signal)))
@@ -125,7 +129,7 @@
     [:div {:class "flex items-center gap-2"}
      (drafts-toggle signal pull-requests)
      [:span {:class parts/muted} (str (count pull-requests))]]]
-   (pr-rows now-ms signal nil pull-requests empty-message)])
+   (pr-rows now-ms signal nil nil pull-requests empty-message)])
 
 ;; ------------------------------------------------------------- the surfaces
 
@@ -157,6 +161,11 @@
   "The group a page slug names, or nil."
   [slug]
   (first (filter #(= slug (:slug %)) my-work-groups)))
+
+(defn reviewable-group?
+  "Whether the page of a group of my work leads to its reviews."
+  [group]
+  (contains? #{:authored :assigned} group))
 
 (defn- my-work-href [{:keys [slug]}]
   (str "/gitdesk/my/" slug))
@@ -254,8 +263,9 @@
   "A card listing one collection of pull requests: its heading, how many it
   holds and how many of them are drafts, with the toggle showing those, then
   the pull requests, most recent activity first. With `stacks?`, those of one
-  stack are kept together, with a coloured border on their left."
-  [now-ms signal heading pull-requests empty-message & {:keys [stacks?]}]
+  stack are kept together, with a coloured border on their left. `review-line`
+  draws what each row says of its pull request's review."
+  [now-ms signal heading pull-requests empty-message & {:keys [stacks? review-line]}]
   (let [pull-requests (listed (if stacks? prs/by-recent-activity-and-stack prs/by-recent-activity)
                               pull-requests)
         colours (when stacks? (colours-by-stack pull-requests))
@@ -268,7 +278,7 @@
         (plural (count pull-requests) "pull request")
         (when (pos? drafts) (str " · " (plural drafts "draft")))]
        (drafts-toggle signal pull-requests)]]
-     (pr-rows now-ms signal colours pull-requests empty-message)]))
+     (pr-rows now-ms signal colours review-line pull-requests empty-message)]))
 
 (def ^:private page-title "text-2xl font-semibold tracking-tight")
 
@@ -303,21 +313,50 @@
         [:span {:class summary-label} label arrow]
         [:span {:class summary-count} (str (count (get mine group)))]])]]])
 
+(defn- review-lines
+  "What each row of the `slug` page says of its pull request's review
+  (specs/gitdesk/pull-request-review.allium): the way to it, or the button
+  asking for one. Answers the function drawing it for a pull request."
+  [sys slug pull-requests]
+  (let [blocker (owldesk/readiness sys)
+        by-ident (zipmap (map :ident pull-requests)
+                         (review/with-reviews
+                          sys (for [{:keys [last-seen-at facts] :as pull-request} pull-requests]
+                                {:pull-request (select-keys pull-request [:repository :number])
+                                 :head-sha (:sha (first (:commits facts)))
+                                 :seen-at last-seen-at})))]
+    (fn [pull-request]
+      (let [{:keys [review reviewed? in-review? outdated? refusal]} (by-ident (:ident pull-request))]
+        [:div {:class "flex flex-col gap-1"}
+         [:div {:class "flex flex-wrap items-center gap-x-3 gap-y-1 text-sm"}
+          [:span {:class parts/faint} "Owllie"]
+          (owldesk/review-standing sys review)
+          (when outdated? owldesk/outdated-chip)
+          (when-not (or in-review? (and reviewed? (not outdated?)))
+            [:div {:class "ml-auto"}
+             ;; The page to come back to when scripts are off.
+             (owldesk/review-button (str (pr-href pull-request) "/review/" slug) blocker review)])]
+         (owldesk/refusal-line refusal)]))))
+
 (defn my-work-page
   "One group of the operator's own business, in full: every pull request in
   it, most recent activity first, drafts once the operator shows them. The
-  authored and assigned ones keep the pull requests of a stack together."
-  [sys {:keys [group title empty]}]
+  authored and assigned ones keep the pull requests of a stack together, and
+  lead to the review of each."
+  [sys {:keys [group slug title empty]}]
   (let [now-ms (t/now-ms (:clock sys))
-        operator (access/operator-login sys)]
+        operator (access/operator-login sys)
+        pull-requests (get (my-work operator (collector/pull-requests sys)) group)
+        full? (reviewable-group? group)]
     [:div {:id "gitdesk-my-work" :class "flex flex-col gap-4"}
      (collection-card now-ms "draftsListed"
                       (list (parts/back-link "/gitdesk") [:h1 {:class page-title} title])
-                      (get (my-work operator (collector/pull-requests sys)) group)
+                      pull-requests
                       (if operator
                         empty
                         "No valid GitHub credential, so there is no \"me\" yet.")
-                      :stacks? (contains? #{:authored :assigned} group))]))
+                      :stacks? full?
+                      :review-line (when full? (review-lines sys slug pull-requests)))]))
 
 ;; ------------------------------------------------------------------- aging
 

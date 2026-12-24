@@ -82,6 +82,13 @@
   [sys run-id brain-ref]
   (core/launch-again! sys run-id brain-ref))
 
+(defn review-pull-request!
+  "OperatorReviewsPullRequest `{:repository :number}`: answers as `launch!`
+  does. A refusal is kept, until a review is asked for, as the `:refusal` of
+  `with-reviews`."
+  [sys pull-request]
+  (core/review-pull-request! sys pull-request))
+
 ;; ------------------------------------------------------------------ reviews
 
 (defn reviews
@@ -103,6 +110,15 @@
   "`[{:pull-request ... :reviews [...]}]`, by repository then pull request."
   [sys]
   (core/by-pull-request sys))
+
+(defn with-reviews
+  "Each `{:pull-request {:repository :number} :head-sha :seen-at}`, the head
+  commit being the one seen at that moment, with where its review stands:
+  `:review` its latest one or nil, `:reviewed?`, `:in-review?`, `:outdated?`
+  when the pull request moved since, and `:refusal`, why the last review asked
+  for with `review-pull-request!` was refused."
+  [sys lines]
+  (core/with-reviews sys lines))
 
 (defn active? [review] (core/active? review))
 

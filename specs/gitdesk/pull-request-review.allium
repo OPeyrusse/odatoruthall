@@ -126,7 +126,9 @@ surface PullRequestReviews {
 
     @guarantee RefusalsAreSaid
         -- A review refused is said on its line, with its reason, until one is
-        -- asked for again. It does not survive a restart.
+        -- asked for, here or elsewhere. It does not survive a restart. A
+        -- click on a pull request already in review says nothing more than
+        -- the line does.
 
     @guarantee OnlyOnTheAuthoredAndAssignedPages
         -- *To continue*, *addressed*, the aging page and the members' pages
