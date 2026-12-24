@@ -82,6 +82,13 @@
   [sys run-id brain-ref]
   (core/launch-again! sys run-id brain-ref))
 
+(defn review-pull-request!
+  "OperatorReviewsPullRequest `{:repository :number}`: answers as `launch!`
+  does. A refusal is kept, until a review is asked for, as the `:refusal` of
+  `with-reviews`."
+  [sys pull-request]
+  (core/review-pull-request! sys pull-request))
+
 ;; ------------------------------------------------------------------ reviews
 
 (defn reviews
@@ -104,6 +111,15 @@
   "`[{:pull-request ... :reviews [...]}]`, by repository then pull request."
   [sys]
   (core/by-pull-request sys))
+
+(defn with-reviews
+  "Each `{:pull-request {:repository :number} :head-sha :seen-at}`, the head
+  commit being the one seen at that moment, with where its review stands:
+  `:review` its latest one or nil, `:reviewed?`, `:in-review?`, `:outdated?`
+  when the pull request moved since, and `:refusal`, why the last review asked
+  for with `review-pull-request!` was refused."
+  [sys lines]
+  (core/with-reviews sys lines))
 
 (defn active? [review] (core/active? review))
 
@@ -172,6 +188,20 @@
   reviewed at once, unless the stack was already there."
   [sys url]
   (stack/add! sys url))
+
+(defn stack-id
+  "The `:id` of a stack, from its `{:owner :name :number}`."
+  [reference]
+  (stack/stack-id reference))
+
+(defn review-stack!
+  "OperatorReviewsStack: adds the stack `id` through one of its pull requests,
+  as `add-stack!` does. A refusal is kept, until it is asked for again, as its
+  `stack-refusal`."
+  [sys id pull-request]
+  (stack/review! sys id pull-request))
+
+(defn stack-refusal [sys id] (stack/stack-refusal sys id))
 
 (defn review-layer!
   "Asks for a review of the pull request `number` of a stack: answers as

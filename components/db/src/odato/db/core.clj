@@ -97,6 +97,7 @@
    :review-pr/ident           {:db/unique :db.unique/identity}
    ;; Why the last review asked for from a stack's layer was refused.
    :stack-refusal/id          {:db/unique :db.unique/identity}
+   :review-refusal/pull-request {:db/unique :db.unique/identity}
 
    ;; What the tuning branches say, the pull requests they opened on Owllie,
    ;; and the reviewers' comments of the pull requests reviewed.

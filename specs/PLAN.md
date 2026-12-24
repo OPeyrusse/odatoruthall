@@ -49,6 +49,7 @@ dependency order — producers before consumers.
 | `specs/gitdesk/collection.allium` | The refresh cycle: the fetch queue, per-source collection (repository PRs, mentions, recently merged), cursor pagination, per-source success/failure, snapshot freshness, scheduled refresh, rate-limit back-off | `access`, `config`, `pull-request` |
 | `specs/gitdesk/reassignment.allium` | The minute's pass, inside the collection window, taking the operator off the open pull requests they ruled on and handing them back to their author; the search, the verdict, the writes and their order; the latest reassignments listed in settings | `access`, `config` |
 | `specs/gitdesk/dashboard.allium` | Surfaces and counts: *My work* (authored / to continue / assigned / addressed), *Aging* (open longer than the threshold), *Team work* per tracked member, the list views with their ordering and the draft toggle | `pull-request`, `collection` |
+| `specs/gitdesk/pull-request-review.allium` | On each line of the *authored* and *assigned* pages: the link to Owllie's review of the pull request, or the button asking for one; where that review stands, whether the pull request moved since, the refusal of a launch; for each stack listed, the link to its page in owldesk or the button reviewing it | `access`, `pull-request`, `review`, `stack` |
 | `specs/worklog/work-item.allium` | `WorkItem` entity (a Jira issue the operator logs against), the lookup of a key and its failures | `access` |
 | `specs/worklog/worklog.allium` | `WorkDay` and `WorklogEntry` — the day, the tasks on it, the time as typed, the entry lifecycle, submission to the Jira worklog API and its failure modes | `access`, `work-item` |
 | `specs/worklog/discovery.allium` | The day scan: the GitHub and Jira sources, the queue, attribution of an activity to an issue key, quota waits, what a scan may and may not touch | `access`, `work-item`, `worklog` |
@@ -385,13 +386,42 @@ These settle worklog:
   in owldesk.
 - **A stack is drawn, not folded.** Its pull requests are neighbouring rows with
   a coloured left border, which a pull request alone of its stack in the list
-  has too. No heading, no menu.
+  has too. No heading of its own, no menu: what is said of the stack is on its
+  lowest row (§7sexies).
 - **Only in the operator's authored and assigned lists.** The other lists keep
   their order of activity.
 - **Colours go by place in the list**, d3's category10 in turn, because a colour
   drawn from the stack's number could be its neighbour's too.
 
-## 7sexies. owldesk step types — decisions taken
+## 7sexies. Reviews from the authored and assigned pages — decisions taken
+
+- **The *authored* and *assigned* pages, no other.** The operator reviews
+  others' work from the one and has their own reviewed from the other. *To
+  continue*, *addressed*, *aging* and the members' pages are left as they are.
+- **The latest review speaks for the pull request**, as on a stack's layer. An
+  earlier run is reached from the review page's run picker.
+- **Not reviewed means not done.** A review that failed, stalled or never
+  started leaves the button, with the link to what went wrong. One in flight
+  has a link and no button.
+- **A reviewed pull request that moved** keeps its link, is marked as changed
+  since its review, and has a button to review it again. Nothing is launched
+  on its own.
+- **No new GitHub request.** The snapshot already holds the head commit, and
+  the review the commit it read. The snapshot can be up to a cadence old, so
+  the two are compared only when the pull request was collected after the
+  review was asked for; a review of a fresh push would otherwise read as
+  outdated.
+- **The same launch.** One click asks for a review the way owldesk does, with
+  the brain ref of the settings, the same refusals and the same hourly limit.
+  The operator stays on the page.
+- **A stack is reviewed the way owldesk adds one.** The button follows the
+  stack there and reviews its first three open layers; it is not a review of
+  every layer, which would spend the hourly limit at once. Once followed, the
+  stack has a link instead of the button, and each next layer its own button.
+- **A stack is said once**, on its lowest listed row that is not a draft, so
+  that the button is not hidden with a draft.
+
+## 7septies. owldesk step types — decisions taken
 
 - **A step has a type**, `blocks` or `report`, written by Owllie in
   `process.json` next to the step's title and file. `report` is a text shown
