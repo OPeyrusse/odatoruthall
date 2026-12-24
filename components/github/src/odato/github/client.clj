@@ -70,6 +70,8 @@ fragment prFields on PullRequest {
   commits(last: 20) { totalCount nodes { commit { oid committedDate
                                                   statusCheckRollup { state } } } }
   reviews(first: 50) { nodes { author { login } state submittedAt commit { oid } } }
+  stack { number }
+  stackEntry { position }
 }")
 
 (def ^:private repository-query (str pr-fields "
@@ -153,6 +155,8 @@ query($q: String!, $login: String!, $cursor: String) {
                                             :none)}))
                  reverse
                  vec)
+   :stack (when-let [number (get-in node [:stack :number])]
+            {:number number :position (get-in node [:stackEntry :position])})
    :reviews (->> (get-in node [:reviews :nodes])
                  (keep (fn [r]
                          (when-let [verdict (get review-verdicts (:state r))]

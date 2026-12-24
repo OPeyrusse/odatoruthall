@@ -144,3 +144,18 @@
 
 (deftest the-defaults-are-the-reference-values
   (is (= (:thresholds in-force) (:thresholds (config/current (odato.testing/system))))))
+
+(deftest the-pull-requests-of-a-stack-follow-one-another
+  (let [at (fn [number hours-ago & [stack position repository]]
+             (prs/view (-> (pull-request {:updated-at (- now (t/hours hours-ago))
+                                          :stack (when stack {:number stack :position position})})
+                           (assoc :number number)
+                           (assoc-in [:repository :name] (or repository "widget")))
+                       in-force now))
+        ordered (fn [& views] (map :number (prs/by-recent-activity-and-stack views)))]
+    (is (= [1 2 3 4] (ordered (at 1 9 3 1) (at 4 5) (at 3 1 3 3) (at 2 7 3 2)))
+        "from the bottom up, where the most recently active one stands")
+    (is (= [1 3 2] (ordered (at 3 3 7 2 "widget") (at 2 2 7 1 "gear") (at 1 1 7 1 "widget")))
+        "the same number in another repository is another stack")
+    (is (= (range 1 21) (apply ordered (shuffle (for [n (range 1 21)] (at n n))))) "no stack at all")
+    (is (= [] (ordered)))))
