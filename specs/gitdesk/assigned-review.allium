@@ -1,0 +1,133 @@
+-- allium: 3
+--
+-- Assigned reviews — from the page of the pull requests others assigned to the
+-- operator, the way to Owllie's review of each one, or the button that asks
+-- for it.
+--
+-- The operator is assigned to a pull request to review it. Each line of the
+-- *assigned* page therefore says what owldesk knows of that pull request: the
+-- link to its review once there is one, a button to ask for one otherwise.
+--
+-- A review asked for from here is a review like any other
+-- (../owldesk/review.allium): it is launched, refused, followed and removed
+-- the same way, and it is found from the line by its pull request, wherever it
+-- was asked for.
+--
+-- Three promises hold:
+--
+--   * no review is ever launched without a click;
+--   * showing the page asks GitHub nothing: a line is read from the snapshot
+--     and from the reviews already known;
+--   * a refused review is said on its own line, which keeps its button.
+
+use "../shared/access.allium" as access
+use "../owldesk/review.allium" as review
+use "./pull-request.allium" as prs
+
+------------------------------------------------------------
+-- Entities
+------------------------------------------------------------
+
+entity AssignedPullRequest {
+    -- One line of the *assigned* page: a pull request of the snapshot, open,
+    -- assigned to the operator and written by someone else, with where its
+    -- review stands. It is derived on every read, never stored.
+    pull_request: prs/PullRequest
+    reference: review/PullRequestReference
+
+    -- The most recent review of the pull request, wherever it was asked for.
+    latest_review: latest_review_of(reference)
+
+    is_reviewed: latest_review != null and latest_review.is_done
+    is_in_review: latest_review != null and latest_review.is_active
+
+    -- The pull request moved since the commit its latest review read. The
+    -- snapshot can be older than the review, and its head commit then says
+    -- nothing: only a pull request collected since the review was asked for is
+    -- compared. A rebase moves it too.
+    is_outdated: is_reviewed
+        and latest_review.run.head_sha != null
+        and pull_request.last_seen_at > latest_review.asked_at
+        and latest_review.run.head_sha != pull_request.head_commit.sha
+}
+
+------------------------------------------------------------
+-- Rules
+------------------------------------------------------------
+
+rule OperatorReviewsAssignedPullRequest {
+    when: OperatorReviewsAssigned(assigned)
+    requires: not assigned.is_in_review
+    ensures:
+        review/LaunchRequested(
+            url: review/pull_request_url(assigned.reference),
+            brain_ref: null)
+
+    @guidance
+        -- One click, one review, of that pull request alone, with the brain
+        -- ref of the settings and no confirmation. It is checked and refused
+        -- like any other launch, and counts towards the same hour's limit.
+        -- Drafts can be reviewed too.
+}
+
+------------------------------------------------------------
+-- Surfaces
+------------------------------------------------------------
+
+surface AssignedReviews {
+    -- What the *assigned* page (dashboard.allium, MyWorkGroupPage) adds to
+    -- each of its lines.
+    facing operator: access/Operator
+
+    context assigned: AssignedPullRequest
+
+    exposes:
+        operator.account_login
+        assigned.pull_request.repository
+        assigned.pull_request.number
+        assigned.latest_review
+        assigned.is_reviewed
+        assigned.is_in_review
+        assigned.is_outdated
+
+    provides:
+        OperatorReviewsAssigned(assigned)
+            when not assigned.is_in_review
+
+    @guarantee AReviewedPullRequestLeadsToItsReview
+        -- A line whose latest review is done links to that review's page in
+        -- owldesk, with what it found, in the headline the run wrote.
+
+    @guarantee OtherwiseOneClickAsksForIt
+        -- A line with no review has a button that asks for one. The operator
+        -- stays on the page, and the line then follows the review.
+
+    @guarantee AReviewInFlightIsFollowed
+        -- While the latest review is starting or running, the line says so
+        -- and links to it, and has no button. The page updates itself as the
+        -- review moves, without being reloaded.
+
+    @guarantee AReviewThatDidNotEndCanBeAskedForAgain
+        -- When the latest review failed, stalled, never started or cannot be
+        -- read, the line says which, links to it, and has the button.
+
+    @guarantee OutdatedReviewsAreMarked
+        -- A done review keeps its link when the pull request moved since. The
+        -- line says it changed since its review and has a button to review it
+        -- again; nothing is launched on its own. The change is known at the
+        -- next collection. A done review that is not outdated has no button:
+        -- another run is asked for from its own page.
+
+    @guarantee WhatPreventsALaunchIsSaid
+        -- While nothing could launch a review -- no results repository, one
+        -- not ready, no launcher, no GitHub credential -- the buttons are
+        -- disabled and say why before the operator clicks.
+
+    @guarantee RefusalsAreSaid
+        -- A review refused is said on its line, with its reason, until one is
+        -- asked for again. It does not survive a restart.
+
+    @guarantee OnlyOnTheAssignedPage
+        -- The other groups of the operator's work, the aging page and the
+        -- members' pages show nothing of this.
+}

@@ -49,6 +49,7 @@ dependency order — producers before consumers.
 | `specs/gitdesk/collection.allium` | The refresh cycle: the fetch queue, per-source collection (repository PRs, mentions, recently merged), cursor pagination, per-source success/failure, snapshot freshness, scheduled refresh, rate-limit back-off | `access`, `config`, `pull-request` |
 | `specs/gitdesk/reassignment.allium` | The minute's pass, inside the collection window, taking the operator off the open pull requests they ruled on and handing them back to their author; the search, the verdict, the writes and their order; the latest reassignments listed in settings | `access`, `config` |
 | `specs/gitdesk/dashboard.allium` | Surfaces and counts: *My work* (authored / to continue / assigned / addressed), *Aging* (open longer than the threshold), *Team work* per tracked member, the list views with their ordering and the draft toggle | `pull-request`, `collection` |
+| `specs/gitdesk/assigned-review.allium` | On each line of the *assigned* page: the link to Owllie's review of the pull request, or the button asking for one; where that review stands, whether the pull request moved since, the refusal of a launch | `access`, `pull-request`, `review` |
 | `specs/worklog/work-item.allium` | `WorkItem` entity (a Jira issue the operator logs against), the lookup of a key and its failures | `access` |
 | `specs/worklog/worklog.allium` | `WorkDay` and `WorklogEntry` — the day, the tasks on it, the time as typed, the entry lifecycle, submission to the Jira worklog API and its failure modes | `access`, `work-item` |
 | `specs/worklog/discovery.allium` | The day scan: the GitHub and Jira sources, the queue, attribution of an activity to an issue key, quota waits, what a scan may and may not touch | `access`, `work-item`, `worklog` |
@@ -377,10 +378,33 @@ These settle worklog:
 - **A layer's review is an ordinary review**, found by its pull request. The
   stack adds no launcher, no branch layout and no request field.
 
+## 7quinquies. Reviews from the assigned page — decisions taken
+
+- **Only the *assigned* page.** It is where the operator is asked to review
+  someone else's work. *Authored*, *to continue*, *addressed*, *aging* and the
+  members' pages are left as they are.
+- **The latest review speaks for the pull request**, as on a stack's layer. An
+  earlier run is reached from the review page's run picker.
+- **Not reviewed means not done.** A review that failed, stalled or never
+  started leaves the button, with the link to what went wrong. One in flight
+  has a link and no button.
+- **No new GitHub request.** The snapshot already holds the head commit, and
+  the review the commit it read. The snapshot can be up to a cadence old, so
+  the two are compared only when the pull request was collected after the
+  review was asked for; a review of a fresh push would otherwise read as
+  outdated.
+- **The same launch.** One click asks for a review the way owldesk does, with
+  the brain ref of the settings, the same refusals and the same hourly limit.
+  The operator stays on the page.
+
 ## 8. Questions still open
 
-None for gitdesk: every question this plan raised is answered in §7, so the
-slices can be written without parking an `open question`.
+One for gitdesk, on `assigned-review`; the rest of what this plan raised is
+answered in §7:
+
+- **A reviewed pull request that moved.** The spec keeps the link, marks the
+  line and offers another review. The alternative is the link and the mark
+  alone, another run being asked for from the review page.
 
 One the worklog slice deliberately leaves for later, because it does not
 change the shape of what is written:

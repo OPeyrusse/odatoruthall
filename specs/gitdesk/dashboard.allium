@@ -109,6 +109,10 @@ surface MyWorkGroupPage {
         -- nothing and saves nothing. It is off whenever the page is opened,
         -- and stays as the operator left it while a collection updates the
         -- page.
+
+    @guarantee AssignedLinesSayWhereTheirReviewStands
+        -- On the *assigned* page, each line also leads to Owllie's review of
+        -- its pull request, or asks for one (assigned-review.allium).
 }
 
 surface Aging {
