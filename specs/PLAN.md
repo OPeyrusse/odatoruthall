@@ -385,14 +385,16 @@ These settle worklog:
   in owldesk.
 - **A stack is drawn, not folded.** Its pull requests are neighbouring rows with
   a coloured left border. No heading, no menu.
+- **Only in the operator's authored and assigned lists.** The other lists keep
+  their order of activity.
 - **Colours go by place in the list**, d3's category10 in turn, because a colour
   drawn from the stack's number could be its neighbour's too.
 
 ## 8. Questions still open
 
-For gitdesk, two about stacks, parked as `open question` in
-`specs/gitdesk/dashboard.allium`: which lists keep them together, and whether a
-pull request alone of its stack gets a border. Every other question this plan
+For gitdesk, one about stacks, parked as `open question` in
+`specs/gitdesk/dashboard.allium`: whether a pull request alone of its stack gets
+a border. Every other question this plan
 raised is answered in §7.
 
 One the worklog slice deliberately leaves for later, because it does not

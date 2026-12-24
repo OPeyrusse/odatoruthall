@@ -119,6 +119,8 @@ surface MyWorkGroupPage {
         -- stand alone; everything else keeps its order. Only pull requests of
         -- the group are listed: the rest of the stack is neither shown nor
         -- counted.
+        -- The other lists -- to continue, addressed, aging, a member's page --
+        -- stay in order of activity alone.
 
     @guarantee NeighbouringStacksDifferInColour
         -- Each stack kept together has a coloured border on its left, the
@@ -129,8 +131,6 @@ surface MyWorkGroupPage {
         -- it can change when the list is reordered. A pull request in no
         -- stack has no border.
 }
-
-open question "Do the other lists (to continue, addressed, aging, a member's page) keep stacks together too, or only authored and assigned?"
 
 open question "Does a pull request that is the only one of its stack in the list get a coloured border?"
 
