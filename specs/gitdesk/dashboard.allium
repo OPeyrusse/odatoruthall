@@ -110,9 +110,10 @@ surface MyWorkGroupPage {
         -- and stays as the operator left it while a collection updates the
         -- page.
 
-    @guarantee AssignedLinesSayWhereTheirReviewStands
-        -- On the *assigned* page, each line also leads to Owllie's review of
-        -- its pull request, or asks for one (assigned-review.allium).
+    @guarantee LinesSayWhereTheirReviewStands
+        -- On the *authored* and *assigned* pages, each line also leads to
+        -- Owllie's review of its pull request, or asks for one
+        -- (pull-request-review.allium).
 }
 
 surface Aging {

@@ -1,12 +1,13 @@
 -- allium: 3
 --
--- Assigned reviews — from the page of the pull requests others assigned to the
--- operator, the way to Owllie's review of each one, or the button that asks
--- for it.
+-- Reviews from gitdesk — from the pages of the pull requests the operator
+-- wrote and of those others assigned to them, the way to Owllie's review of
+-- each one, or the button that asks for it.
 --
--- The operator is assigned to a pull request to review it. Each line of the
--- *assigned* page therefore says what owldesk knows of that pull request: the
--- link to its review once there is one, a button to ask for one otherwise.
+-- The operator is assigned to a pull request to review it, and has their own
+-- reviewed before others read them. Each line of the *authored* and *assigned*
+-- pages therefore says what owldesk knows of that pull request: the link to
+-- its review once there is one, a button to ask for one otherwise.
 --
 -- A review asked for from here is a review like any other
 -- (../owldesk/review.allium): it is launched, refused, followed and removed
@@ -28,10 +29,10 @@ use "./pull-request.allium" as prs
 -- Entities
 ------------------------------------------------------------
 
-entity AssignedPullRequest {
-    -- One line of the *assigned* page: a pull request of the snapshot, open,
-    -- assigned to the operator and written by someone else, with where its
-    -- review stands. It is derived on every read, never stored.
+entity ReviewablePullRequest {
+    -- One line of the *authored* or the *assigned* page: an open pull request
+    -- of the snapshot, with where its review stands. It is derived on every
+    -- read, never stored.
     pull_request: prs/PullRequest
     reference: review/PullRequestReference
 
@@ -55,12 +56,12 @@ entity AssignedPullRequest {
 -- Rules
 ------------------------------------------------------------
 
-rule OperatorReviewsAssignedPullRequest {
-    when: OperatorReviewsAssigned(assigned)
-    requires: not assigned.is_in_review
+rule OperatorReviewsPullRequest {
+    when: OperatorAsksForReview(line)
+    requires: not line.is_in_review
     ensures:
         review/LaunchRequested(
-            url: review/pull_request_url(assigned.reference),
+            url: review/pull_request_url(line.reference),
             brain_ref: null)
 
     @guidance
@@ -74,25 +75,25 @@ rule OperatorReviewsAssignedPullRequest {
 -- Surfaces
 ------------------------------------------------------------
 
-surface AssignedReviews {
-    -- What the *assigned* page (dashboard.allium, MyWorkGroupPage) adds to
-    -- each of its lines.
+surface PullRequestReviews {
+    -- What the *authored* and *assigned* pages (dashboard.allium,
+    -- MyWorkGroupPage) add to each of their lines.
     facing operator: access/Operator
 
-    context assigned: AssignedPullRequest
+    context line: ReviewablePullRequest
 
     exposes:
         operator.account_login
-        assigned.pull_request.repository
-        assigned.pull_request.number
-        assigned.latest_review
-        assigned.is_reviewed
-        assigned.is_in_review
-        assigned.is_outdated
+        line.pull_request.repository
+        line.pull_request.number
+        line.latest_review
+        line.is_reviewed
+        line.is_in_review
+        line.is_outdated
 
     provides:
-        OperatorReviewsAssigned(assigned)
-            when not assigned.is_in_review
+        OperatorAsksForReview(line)
+            when not line.is_in_review
 
     @guarantee AReviewedPullRequestLeadsToItsReview
         -- A line whose latest review is done links to that review's page in
@@ -127,7 +128,7 @@ surface AssignedReviews {
         -- A review refused is said on its line, with its reason, until one is
         -- asked for again. It does not survive a restart.
 
-    @guarantee OnlyOnTheAssignedPage
-        -- The other groups of the operator's work, the aging page and the
-        -- members' pages show nothing of this.
+    @guarantee OnlyOnTheAuthoredAndAssignedPages
+        -- *To continue*, *addressed*, the aging page and the members' pages
+        -- show nothing of this.
 }
