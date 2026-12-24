@@ -123,16 +123,15 @@ surface MyWorkGroupPage {
         -- stay in order of activity alone.
 
     @guarantee NeighbouringStacksDifferInColour
-        -- Each stack kept together has a coloured border on its left, the
-        -- same for all its pull requests. The colours are the ten of d3's
+        -- On those two pages, each stack has a coloured border on its left,
+        -- the same for all its pull requests, also when only one of them is
+        -- in the list. The colours are the ten of d3's
         -- category10 palette, given in the order of the list, hidden drafts
         -- included, and starting over after the tenth, so two stacks next to each other never share
         -- one. A colour belongs to the place in the list, not to the stack:
         -- it can change when the list is reordered. A pull request in no
         -- stack has no border.
 }
-
-open question "Does a pull request that is the only one of its stack in the list get a coloured border?"
 
 surface Aging {
     -- The pull requests open longer than the aging threshold: a count on the
