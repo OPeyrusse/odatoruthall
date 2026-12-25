@@ -13,6 +13,7 @@
             [odato.owllie.interface :as owllie]
             [odato.review.interface :as review]
             [odato.time.interface :as t]
+            [odato.ui.chart :as chart]
             [odato.ui.code :as code]
             [odato.ui.markdown :as markdown]
             [odato.ui.parts :as parts]))
@@ -622,6 +623,11 @@
    (notice :warn (str "A block of type " (pr-str (:type block)) " this installation does not show:"))
    (quote-block (json/write-str block :escape-slash false))])
 
+(defn- stats-view [block class]
+  [:div {:class class}
+   (for [item (:items block) :when (map? item)]
+     (parts/stat {:label (str (:label item)) :count (:value item) :tone (tone (:tone item))}))])
+
 (defn- block-view
   "One block of a step, by its type. A type not known here is shown as such."
   [r ctx block]
@@ -639,9 +645,7 @@
                [:div {:class "flex flex-col gap-2"}
                 (when (:title block) [:span {:class parts/heading-text} (str (:title block))])
                 (code/diff-view (review/parse-diff (str (:text block))) {})])
-      "stats" [:div {:class "grid grid-cols-2 gap-2 sm:grid-cols-4"}
-               (for [item (:items block) :when (map? item)]
-                 (parts/stat {:label (str (:label item)) :count (:value item) :tone (tone (:tone item))}))]
+      "stats" (stats-view block "grid grid-cols-2 gap-2 sm:grid-cols-4")
       "table" [:div {:class "flex flex-col gap-1"}
                (when (:title block) [:span {:class parts/heading-text} (str (:title block))])
                [:div {:class "overflow-x-auto rounded-lg border border-slate-200 dark:border-slate-800"}
@@ -660,29 +664,73 @@
                     (for [item (:items block) :when (map? item)] (finding-card r item ctx)))]
       (unknown-block block))))
 
+(def ^:private nav-class "flex flex-wrap gap-1 border-b border-slate-200 dark:border-slate-800")
+
+(defn- tab-class [current?]
+  (str "flex items-center gap-1.5 whitespace-nowrap px-3 py-2 text-sm "
+       (if current?
+         "border-b-2 border-slate-900 font-semibold dark:border-slate-100"
+         "text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-100")))
+
 (defn- tab [href current? title chip]
-  [:a {:href href
-       :class (str "flex items-center gap-1.5 whitespace-nowrap px-3 py-2 text-sm "
-                   (if current?
-                     "border-b-2 border-slate-900 font-semibold dark:border-slate-100"
-                     "text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-100"))}
-   title chip])
+  [:a {:href href :class (tab-class current?)} title chip])
 
 (defn- dead-tab [title]
   [:span {:class "flex items-center gap-1.5 px-3 py-2 text-sm text-slate-400 dark:text-slate-600"} title])
 
 (defn- tabs
-  "A tab per step, and the `extra` tabs after them (`[current? href title]`,
-  `href` nil while there is nothing to show)."
-  [r current-id href & extra]
-  [:nav {:class "flex flex-wrap gap-1 border-b border-slate-200 dark:border-slate-800"}
+  "A tab per step."
+  [r current-id href]
+  [:nav {:class nav-class}
    (for [step (get-in r [:run :steps])]
      (if (:result step)
        (tab (href (:run-id r) (:id step)) (= current-id (:id step)) (str (:title step))
             (when (#{:failed :skipped} (:state step)) (step-chip (:state step))))
-       (dead-tab (str (:title step)))))
-   (for [[current? h title] extra]
-     (if h (tab h current? title nil) (dead-tab title)))])
+       (dead-tab (str (:title step)))))])
+
+(defn- phase-menu
+  "The menu of a phase: its steps, those with nothing to show yet named but
+  not links. A popover, so the browser opens and closes it, from the keyboard
+  too, and a page patching itself leaves it open."
+  [r steps current-id href]
+  (let [{:keys [phase phase-title]} (first steps)
+        id (str "phase-" phase)
+        current (first (filter #(= current-id (:id %)) steps))]
+    [:div
+     [:button {:type "button" :popovertarget id :class (str (tab-class (some? current)) " cursor-pointer")}
+      (str phase-title) (when current (str " · " (:title current)))
+      [:span {:aria-hidden "true" :class "text-xs"} "▾"]]
+     [:div {:id id :popover "auto"
+            :class (str "phase-menu min-w-48 rounded-lg border border-slate-200 bg-white py-1 text-slate-900 "
+                        "shadow-lg dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100")}
+      [:ul
+       (for [step steps
+             :let [row "flex items-center justify-between gap-4 px-3 py-2 text-sm"
+                   chip (when (#{:failed :skipped} (:state step)) (step-chip (:state step)))]]
+         [:li
+          (if (:result step)
+            [:a {:href (href (:run-id r) (:id step))
+                 :aria-current (when (= current step) "page")
+                 :class (str row " hover:bg-slate-100 dark:hover:bg-slate-800"
+                             (when (= current step) " font-semibold"))}
+             (str (:title step)) chip]
+            [:span {:class (str row " text-slate-400 dark:text-slate-600")} (str (:title step)) chip])])]]]))
+
+(defn- review-nav
+  "The summary and the diff, each with its tab, then a menu per phase for the
+  other steps."
+  [r current-id diff? diff-href]
+  (let [summary-id (get-in r [:run :summary-step])
+        steps (get-in r [:run :steps])]
+    [:nav {:class nav-class}
+     (for [step steps :when (= summary-id (:id step))]
+       (if (:result step)
+         (tab (review-href (:run-id r) (:id step)) (= current-id (:id step)) (str (:title step))
+              (when (#{:failed :skipped} (:state step)) (step-chip (:state step))))
+         (dead-tab (str (:title step)))))
+     (if diff-href (tab diff-href diff? "Diff" nil) (dead-tab "Diff"))
+     (for [phase-steps (partition-by :phase (remove #(= summary-id (:id %)) steps))]
+       (phase-menu r phase-steps current-id review-href))]))
 
 (defn- report-view
   "A step of type report: its markdown alone, and that it failed or was
@@ -696,6 +744,39 @@
      (if (empty? texts)
        [:p {:class parts/muted} "Nothing to show."]
        (map markdown/render texts))]))
+
+(defn- findings-per-step
+  "What each step of a review raised, as a chart whose bars lead to the steps,
+  and the steps a missing bar says nothing about. Nil when there is neither."
+  [r]
+  (let [steps (remove #(or (= (get-in r [:run :summary-step]) (:id %)) (= :report (:type %)))
+                      (get-in r [:run :steps]))
+        rows (for [step steps :when (seq (:finding-counts step))]
+               {:label (str (:title step))
+                :href (review-href (:run-id r) (:id step))
+                :counts (:finding-counts step)})
+        without (for [state [:failed :skipped]
+                      :let [titles (map :title (filter #(= state (:state %)) steps))]
+                      :when (seq titles)]
+                  (str (str/capitalize (name state)) ": " (str/join ", " titles)))]
+    (when (or (seq rows) (seq without))
+      [:div {:class "flex flex-col gap-1"}
+       (when (seq rows) (chart/findings-chart rows))
+       (for [line without] [:p {:class parts/faint} line])])))
+
+(defn- blocks-view
+  "A step's blocks in order; `aside`, when there is one, next to the first
+  counts, or before everything when the step has none."
+  [r blocks aside ctx]
+  (let [[before [stats & after]] (split-with #(not= "stats" (:type %)) blocks)]
+    (cond
+      (nil? aside) (for [block blocks] (block-view r ctx block))
+      (nil? stats) (list aside (for [block blocks] (block-view r ctx block)))
+      :else (list (for [block before] (block-view r ctx block))
+                  [:div {:class "flex flex-wrap items-start gap-x-8 gap-y-4"}
+                   (stats-view stats "grid min-w-56 flex-1 grid-cols-2 gap-2")
+                   aside]
+                  (for [block after] (block-view r ctx block))))))
 
 (defn- step-view [r step ctx]
   (let [result (:result step)]
@@ -721,7 +802,7 @@
        [:section {:class (str parts/card " flex flex-col gap-4 px-4 py-4")}
         (if (empty? (:blocks result))
           [:p {:class parts/muted} "Nothing to show."]
-          (for [block (:blocks result)] (block-view r ctx block)))]])))
+          (blocks-view r (:blocks result) (when (= (:id step) (:summary-id ctx)) (findings-per-step r)) ctx))]])))
 
 (defn- current-step
   "The step a page shows: the one asked for, or the summary step once it has
@@ -1037,6 +1118,7 @@
         run-id (:run-id r)
         diff-href (when (review/diff-text r) (review-href run-id diff-tab))
         ctx {:diff-href diff-href
+             :summary-id (get-in r [:run :summary-step])
              :judged (review/judgements sys run-id)
              :remarked (set (keep #(get-in % [:finding :fingerprint])
                                   (filter #(= :draft (:status %)) (review/remarks sys run-id))))
@@ -1075,7 +1157,7 @@
      (when (and (:run r) (not= :done (:state r)))
        (progress-card sys r review-href))
      (when (seq (get-in r [:run :steps]))
-       (list (tabs r (when-not diff? (:id shown)) review-href [diff? diff-href "Diff"])
+       (list (review-nav r (when-not diff? (:id shown)) diff? diff-href)
              (if diff? (diff-view r ctx) (step-view r shown ctx))))
      (remarks-section sys r)]))
 

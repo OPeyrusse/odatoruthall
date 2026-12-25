@@ -95,7 +95,7 @@ jobs:
           paths:
             - ~/.npm
       - run:
-          name: Rebuild the stylesheet and the Datastar bundle
+          name: Rebuild the stylesheet and the scripts
           command: npm run assets
       - run:
           name: The committed assets match the views

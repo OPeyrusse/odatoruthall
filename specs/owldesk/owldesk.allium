@@ -362,12 +362,13 @@ surface ReviewPage {
         -- Next to the counts of the summary, a small chart says what each
         -- step raised: one bar per step with at least one finding that
         -- counts, in the order of the process, split by severity -- blocker,
-        -- major, minor, in the colours they have everywhere else -- with its
-        -- total. Choosing a step's bar, or its name, opens that step's view.
+        -- major, minor, in the colours they have everywhere else -- with the
+        -- count of each part written on it, not beside it, so that the chart
+        -- stays small. Choosing a step's bar, or its name, opens that step's view.
         -- Infos are not in it, nor are reports, which have no severity. Below
-        -- it, the steps that failed or were skipped are named, so that a
-        -- missing bar is not taken for a clean result. With no bar to draw
-        -- there is no chart. The same counts can be read as text, where the
+        -- it, the steps other than reports that failed or were skipped are
+        -- named, so that a missing bar is not taken for a clean result. With
+        -- no bar to draw there is no chart, only those names, if any. The same counts can be read as text, where the
         -- chart cannot be drawn. It follows the theme of the page.
 
     @guarantee ReportsAreReadAsText
