@@ -210,6 +210,8 @@ surface ReviewPage {
 
     context subject: review/Review
 
+    let agents = subject.run.steps where id != subject.run.summary_step
+        and finding_counts.count > 0
     let others = review/Reviews where pull_request = subject.pull_request
     let judged = review/FindingFeedbacks where run_id = subject.run_id
     let remarks = tuning/TuningRemarks where review_run_id = subject.run_id
@@ -235,6 +237,8 @@ surface ReviewPage {
             step.title
             step.type
             step.state
+        for step in agents:
+            step.finding_counts
         subject.is_starting
         subject.is_running
         subject.is_stalled
@@ -342,13 +346,38 @@ surface ReviewPage {
         -- whether the checks kept it, merged it, dropped it or rejected it,
         -- with the reason.
 
+    @guarantee StepsAreReachedByPhase
+        -- The summary and the diff each have a tab, first and always in
+        -- sight. Every other step is reached through the menu of its phase:
+        -- one menu per phase, in the order of the process, holding its steps
+        -- in theirs. A phase left with no step once the summary has its tab
+        -- has no menu. The menu holding the step on screen is marked and
+        -- names it. In a menu, a step that failed or was skipped says so, and
+        -- one with nothing to show yet is named but cannot be opened. A
+        -- report is in the menu of its phase, like any other step. An open
+        -- menu stays open while the page updates itself, and the menus work
+        -- from the keyboard and without scripts.
+
+    @guarantee FindingsPerStepAtAGlance
+        -- Next to the counts of the summary, a small chart says what each
+        -- step raised: one bar per step with at least one finding that
+        -- counts, in the order of the process, split by severity -- blocker,
+        -- major, minor, in the colours they have everywhere else -- with the
+        -- count of each part written on it, not beside it, so that the chart
+        -- stays small. Choosing a step's bar, or its name, opens that step's view.
+        -- Infos are not in it, nor are reports, which have no severity. Below
+        -- it, the steps other than reports that failed or were skipped are
+        -- named, so that a missing bar is not taken for a clean result. With
+        -- no bar to draw there is no chart, only those names, if any. The same counts can be read as text, where the
+        -- chart cannot be drawn. It follows the theme of the page.
+
     @guarantee ReportsAreReadAsText
         -- A step of type report -- the tests a pull request adds, removes
-        -- and disables, for one -- has its view among the others, and shows
+        -- and disables, for one -- has its view like the others, and shows
         -- its markdown alone: no severity, no count of findings, no mark, no
         -- remark on a part of it, and none of what the step says about
         -- itself, unless it failed or was skipped, which is said with the
-        -- reason. A report counts in no headline.
+        -- reason. A report counts in no headline and in no chart.
 
     @guarantee EachFindingCanBeJudged
         -- Every finding a step shows can be marked relevant or a false
@@ -356,7 +385,7 @@ surface ReviewPage {
         -- not on the branch, and survives the branch's deletion.
 
     @guarantee CodeIsShownAsTheRunSawIt
-        -- The diff the review read has a tab of its own, after the steps
+        -- The diff the review read has a tab of its own, next to the summary
         -- (the step that holds it points there), and is shown file by file,
         -- each line with its number on the new side, added and removed lines
         -- told apart. A
@@ -456,7 +485,8 @@ surface TuningPage {
 
     @guarantee ReadLikeAReview
         -- The run's process, its steps and their blocks are shown the way a
-        -- review's are, the summary step first: the remarks with what became
+        -- review's are, the summary step first, but with a tab per step,
+        -- not a menu per phase, and no chart: the remarks with what became
         -- of each, the cases written, the rule changes as diffs, the
         -- measures before and after.
 

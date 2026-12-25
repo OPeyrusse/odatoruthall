@@ -68,6 +68,30 @@
   [step]
   (if (= "report" (:type step)) :report :blocks))
 
+(def counted-severities
+  "The severities counted step by step, the worst first: an info is not."
+  ["blocker" "major" "minor"])
+
+(defn- finding-counts
+  "How many findings a step raised, by severity: `[{:severity :count}]`, the
+  worst first, without the zeros. A finding merged into another counts for
+  each step that raised it; one the checks rejected or dropped does not
+  (specs/owldesk/review.allium, StepFindingsAreCounted)."
+  [type result]
+  (let [counts (when (not= :report type)
+                 (frequencies
+                  (for [block (:blocks result)
+                        :when (and (map? block) (= "findings" (:type block)))
+                        item (:items block)
+                        :when (and (map? item)
+                                   (contains? #{nil "kept" "merged"}
+                                              (when (map? (:status item)) (:value (:status item)))))]
+                    (:severity item))))]
+    (vec (for [severity counted-severities
+               :let [n (get counts severity)]
+               :when n]
+           {:severity severity :count n}))))
+
 (defn steps
   "The steps of a process, phase by phase, each with the state read from its
   file and from where the run stands (specs/owldesk/review.allium,
@@ -89,6 +113,7 @@
         :file (:file step)
         :type (step-type step)
         :result result
+        :finding-counts (finding-counts (step-type step) result)
         :state (cond
                  result-state result-state
                  (= :running run-state) (if (= i current) :running :pending)

@@ -184,8 +184,16 @@
       (let [done (review/review sys (:done ids))]
         (is (= (:title pr-412) (:title done)))
         (is (= "synthesis" (get-in done [:run :summary-step])))
-        (is (= 11 (count (get-in done [:run :steps]))) "the process the branch describes")
-        (is (every? #{:done} (map :state (get-in done [:run :steps]))))
+        (is (= 12 (count (get-in done [:run :steps]))) "the process the branch describes")
+        (is (= {:done 11 :skipped 1} (frequencies (map :state (get-in done [:run :steps])))))
+        (testing "each step's findings are counted: kept or merged, by severity, infos left out"
+          (is (= {"general-rules" [{:severity "major" :count 2}]
+                  "edge-case-tests" [{:severity "major" :count 1}]
+                  "concurrency" [{:severity "blocker" :count 1} {:severity "minor" :count 1}]
+                  "intent-comparator" [{:severity "minor" :count 1}]}
+                 (into {} (for [{:keys [id finding-counts]} (get-in done [:run :steps])
+                                :when (and (seq finding-counts) (not= "synthesis" id))]
+                            [id finding-counts])))))
         (is (seq (review/findings done)))
         (is (= "diff_too_large" (get-in (review/review sys (:failed ids)) [:run :error :code])))
         (testing "a failed run's steps without a file were not run"
@@ -194,7 +202,7 @@
       (let [steps (get-in (review/review sys (:stalled ids)) [:run :steps])
             by-phase (into {} (map (fn [[phase ss]] [phase (set (map :state ss))])
                                    (group-by :phase steps)))]
-        (is (= {"prepare" #{:done} "phase1" #{:done} "phase2" #{:running} "synthesis" #{:pending}}
+        (is (= {"prepare" #{:done} "phase1" #{:done :skipped} "phase2" #{:running} "synthesis" #{:pending}}
                by-phase))))
     (testing "the reviews of one pull request are grouped, the latest first"
       (is (= [[(:stalled ids) (:failed ids) (:done ids)]]

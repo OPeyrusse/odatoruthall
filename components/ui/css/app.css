@@ -159,3 +159,16 @@
     transition: none;
   }
 }
+
+/* A phase's menu on a review page: a popover, in the browser's top layer,
+   hung below the button that opens it. */
+.phase-menu {
+  position-area: bottom span-right;
+  position-try-fallbacks: flip-inline;
+  margin: 0;
+}
+
+/* Without a script to define it, a chart is the text it holds. */
+vega-chart {
+  display: block;
+}

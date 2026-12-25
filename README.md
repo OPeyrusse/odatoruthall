@@ -159,7 +159,7 @@ This needs Owllie's second scheduled task, `owllie-tune` (see Owllie's
 **From the workspace, against the real services.**
 
 ```sh
-npm install && npm run assets   # once: the stylesheet and the Datastar bundle
+npm install && npm run assets   # once: the stylesheet and the scripts
 ./scripts/run.sh                # loads ./.env, then starts on http://localhost:7777
 ```
 
@@ -206,7 +206,7 @@ revisions.
 
 ## Building the image
 
-One image, one process, both applications: Node builds the two assets, a JDK 26
+One image, one process, both applications: Node builds the assets, a JDK 26
 builds the jar, a JRE runs it.
 
 ```sh
@@ -321,12 +321,13 @@ nix run .#deps-lock
 ```sh
 clojure -M:dev:test        # every brick's tests, against the mock services
 ./scripts/check-specs.sh   # the Allium gate (needs `cargo install allium-cli`)
-npm run assets             # rebuild the stylesheet and the Datastar bundle
+npm run assets             # rebuild the stylesheet and the scripts (Datastar, charts)
 npm run css:watch          # ... and keep rebuilding the stylesheet while editing views
 ```
 
-Both built assets are committed, so the jar and the image build without Node.
-Rebuild them when a view uses a Tailwind class it has not used before.
+The built assets are committed, so the jar and the image build without Node.
+Rebuild them when a view uses a Tailwind class it has not used before, or when
+`components/ui/js` changes.
 
 ## The workspace
 

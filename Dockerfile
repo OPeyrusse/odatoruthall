@@ -1,6 +1,6 @@
 # One image, one process, both applications.
 #
-# Three stages: Node builds the two front-end assets, a JDK builds the uberjar,
+# Three stages: Node builds the front-end assets, a JDK builds the uberjar,
 # and a JRE runs it. The domain needs nothing else at runtime — the snapshot is
 # in memory and the worklog is a file — so the image is a JRE and a jar.
 #
@@ -18,6 +18,7 @@ RUN npm ci --no-audit --no-fund
 # Tailwind reads the classes out of the hiccup views, so the views are what it
 # needs — not a template directory.
 COPY components/ui/css ./components/ui/css
+COPY components/ui/js ./components/ui/js
 COPY components/ui/src ./components/ui/src
 COPY bases/server/src ./bases/server/src
 RUN npm run assets

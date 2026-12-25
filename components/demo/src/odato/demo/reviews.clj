@@ -18,7 +18,7 @@
   [["prepare" "Preparation" [["inputs" "Inputs"]]]
    ["phase1" "Phase 1" [["intent-reader" "Intent reader"] ["general-rules" "General rules"]
                         ["edge-case-tests" "Edge-case tests"] ["impact" "Impact"] ["naming" "Naming"]
-                        ["test-changes" "Test changes"]]]
+                        ["spring" "Spring"] ["test-changes" "Test changes"]]]
    ["phase2" "Phase 2" [["intent-comparator" "Intent comparator"] ["concurrency" "Concurrency"]
                         ["performance" "Performance"]]]
    ["synthesis" "Synthesis" [["synthesis" "Summary"]]]])
@@ -28,7 +28,7 @@
 (def ^:private agent-models
   {"intent-reader" "sonnet · high" "general-rules" "sonnet · medium"
    "edge-case-tests" "sonnet · high" "impact" "sonnet · high" "naming" "sonnet · medium"
-   "test-changes" "sonnet · high"
+   "spring" "opus · high" "test-changes" "sonnet · high"
    "intent-comparator" "sonnet · medium" "concurrency" "opus · high" "performance" "sonnet · medium"
    "synthesis" "sonnet · medium"})
 
@@ -113,7 +113,15 @@
               :why "Rule R-EDGE-EMPTY: an empty collection is the first edge case."
               :suggestion "Add a test for warm() with an empty list."
               :status "merged" :reason (str "merged into " (:fingerprint array-finding))})]
-   "concurrency" [race-finding]
+   "concurrency"
+   [race-finding
+    (finding {:rule "R-CONC-002" :severity "minor"
+              :file "src/main/java/acme/widget/SnapshotCache.java" :line 41
+              :quote "public void warm(String[] keys)"
+              :observation "Two threads can warm the cache with the same keys."
+              :why "Rule R-CONC-002: the work is done twice."
+              :suggestion "Load each key once, with computeIfAbsent."
+              :status "merged" :reason (str "merged into " (:fingerprint race-finding))})]
    "intent-comparator" [intent-finding]})
 
 ;; --------------------------------------------------------------------- files
@@ -278,7 +286,11 @@
                (= agent "edge-case-tests") (conj {:type "markdown" :text "**Limitations**\n\n- Diff coverage not provided."}))}))
 
 (defn agent-step [agent]
-  (if (= "test-changes" agent)
+  (case agent
+    "spring"
+    {:status "skipped" :title "Spring" :meta []
+     :blocks [{:type "markdown" :text "No Spring code in the diff."}]}
+    "test-changes"
     {:status "done" :title "Test changes"
      :meta [{:label "Model" :value (agent-models agent)} {:label "Duration" :value "1 min 05 s · 1 attempt"}]
      :blocks [{:type "markdown" :text test-changes}]}
@@ -326,7 +338,7 @@
 (defn stalled-run [pr run-id at]
   (merge (base-files pr run-id)
          {"owllie/status.json" (write (status-file "running" (+ at (t/minutes 6)) nil nil))}
-         (into {} (for [a (take 6 agents)] [(step-path a nil) (write (agent-step a))]))))
+         (into {} (for [a (take 7 agents)] [(step-path a nil) (write (agent-step a))]))))
 
 ;; ----------------------------------------------------------------- the seed
 
@@ -453,7 +465,7 @@
            (step! (merge {(step-path "inputs" nil) (write (inputs-step pr))} (status "running" nil)))
            (step! (merge (into {} (for [a (take 3 agents)] [(step-path a nil) (write (agent-step a))]))
                          (status "running" nil)))
-           (step! (merge (into {} (for [a (drop 3 (take 6 agents))] [(step-path a nil) (write (agent-step a))]))
+           (step! (merge (into {} (for [a (drop 3 (take 7 agents))] [(step-path a nil) (write (agent-step a))]))
                          (status "running" nil)))
            (step! (merge (into {} (for [a (drop 6 agents)] [(step-path a nil) (write (agent-step a))]))
                          (status "running" nil)))

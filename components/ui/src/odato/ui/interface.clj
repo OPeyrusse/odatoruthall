@@ -111,7 +111,7 @@
   so the page patching itself leaves them on screen."
   ([sys review step] (review-page sys review step nil))
   ([sys review step {:keys [launch remarks]}]
-   (document (layout/page sys {:title (str "review " (:run-id review)) :section :owldesk}
+   (document (layout/page sys {:title (str "review " (:run-id review)) :section :owldesk :charts? true}
                           [:div {:data-on-load (str "@get('/sse/owldesk/review/" (:run-id review)
                                                     (when step (str "/" step)) "')")
                                  :class "flex flex-col gap-4"}

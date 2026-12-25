@@ -143,6 +143,39 @@
       (is (= 303 (:status response)))
       (is (nil? (review/review sys done-id))))))
 
+(deftest the-summary-charts-the-findings-of-each-step
+  (let [sys (installation)]
+    (POST sys "/settings/owldesk" settings-form)
+    (review/read-results! sys)
+    (let [page (:body (GET sys (str "/owldesk/review/" done-id)))
+          chart (re-find #"(?s)<vega-chart.*</vega-chart>" page)
+          step (fn [id] (str "href=\"/owldesk/review/" done-id "/" id "\""))]
+      (is (str/includes? page "/js/vega-chart.js"))
+      (is (str/includes? chart "vega-lite/v6.json"))
+      (testing "a step that found something leads to its page, with its counts as text"
+        (is (str/includes? chart (step "concurrency")))
+        (is (str/includes? chart ": 1 blocker, 1 minor")))
+      (testing "neither a report nor a step with nothing to count has a bar"
+        (is (not (str/includes? chart (step "test-changes"))))
+        (is (not (str/includes? chart (step "naming")))))
+      (is (str/includes? page "Skipped: Spring"))
+      (is (not (str/includes? (:body (GET sys (str "/owldesk/review/" done-id "/naming"))) "<vega-chart"))
+          "only the summary has it"))
+    (is (not (str/includes? (:body (GET sys "/owldesk")) "/js/vega-chart.js")))))
+
+(deftest steps-are-in-the-menu-of-their-phase
+  (let [sys (installation)]
+    (POST sys "/settings/owldesk" settings-form)
+    (review/read-results! sys)
+    (let [page (:body (GET sys (str "/owldesk/review/" done-id "/naming")))
+          nav (re-find #"(?s)<nav class=\"flex flex-wrap.*?</nav>" page)]
+      (is (= ["phase-prepare" "phase-phase1" "phase-phase2"]
+             (map second (re-seq #"popovertarget=\"([^\"]+)\"" nav)))
+          "one menu per phase, none for the summary's")
+      (is (< (str/index-of nav ">Summary<") (str/index-of nav ">Diff<") (str/index-of nav "Preparation")))
+      (is (str/includes? nav "Phase 1 · Naming") "the menu names the step on screen")
+      (is (str/includes? nav (str "/owldesk/review/" done-id "/test-changes")) "a report is in its phase's menu"))))
+
 (deftest a-running-review-shows-its-process
   (let [sys (installation)
         stalled-id (demo/run-id (- now (t/hours 1)) "c412")]

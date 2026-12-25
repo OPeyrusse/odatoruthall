@@ -113,8 +113,10 @@
   "One page of the installation: the navigation, the badges, and the content.
 
   The three applications hang off this shell, and the badges say what each can
-  reach — which is why they are here and not inside either dashboard."
-  [sys {:keys [title section]} content]
+  reach — which is why they are here and not inside either dashboard.
+  `charts?` loads what draws the charts (odato.ui.chart), for the pages that
+  may have one."
+  [sys {:keys [title section charts?]} content]
   [:html {:lang "en" :class "h-full"}
    [:head
     [:meta {:charset "utf-8"}]
@@ -123,7 +125,8 @@
     [:script (h/raw theme-script)]
     [:link {:rel "stylesheet" :href "/css/app.css"}]
     [:link {:rel "icon" :href "/favicon.svg" :type "image/svg+xml"}]
-    [:script {:type "module" :src "/js/datastar.js"}]]
+    [:script {:type "module" :src "/js/datastar.js"}]
+    (when charts? [:script {:type "module" :src "/js/vega-chart.js"}])]
    [:body {:class body-class}
     [:div {:class "mx-auto flex min-h-full max-w-7xl flex-col gap-4 px-4 py-4 sm:px-6"}
      [:header {:class "flex flex-wrap items-center justify-between gap-3"}
