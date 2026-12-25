@@ -88,6 +88,31 @@
       (is (= 404 (:status (GET sys (str "/owldesk/review/" done-id "/nobody")))))
       (is (= 404 (:status (GET sys "/owldesk/review/20200101T0000Z-0000")))))))
 
+(deftest a-report-is-read-as-text
+  (let [sys (installation)
+        page (fn [] (:body (GET sys (str "/owldesk/review/" done-id "/test-changes"))))
+        steps-path "owllie/steps/test-changes.json"
+        write! (fn [step]
+                 (odato.github.interface/mock-write-branch!
+                  (:github sys) {:owner "activeviam" :name "owllie-results"}
+                  (demo/branch pr-412 done-id) {steps-path (json/write-str step)})
+                 (review/read-results! sys))]
+    (POST sys "/settings/owldesk" settings-form)
+    (review/read-results! sys)
+    (testing "its markdown, without what the step says about itself"
+      (is (str/includes? (page) "SnapshotCacheTest"))
+      (is (str/includes? (page) "Disabled (1)"))
+      (is (not (str/includes? (page) "sonnet")))
+      (is (not (str/includes? (page) "Findings"))))
+    (testing "only its markdown is shown: nothing to judge"
+      (write! {:status "done" :blocks [{:type "markdown" :text "Only text."}
+                                       {:type "findings" :items [{:severity "major" :fingerprint "f1"}]}]})
+      (is (str/includes? (page) "Only text."))
+      (is (not (str/includes? (page) "False positive"))))
+    (testing "a report that failed says so, and why"
+      (write! {:status "failed" :blocks [{:type "markdown" :text "**Failed:** no valid answer"}]})
+      (is (re-find #"(?s)>failed</span>.*no valid answer" (page))))))
+
 (deftest the-list-says-whether-each-pull-request-is-merged
   (let [sys (installation)]
     (POST sys "/settings/owldesk" settings-form)

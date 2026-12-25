@@ -684,6 +684,19 @@
    (for [[current? h title] extra]
      (if h (tab h current? title nil) (dead-tab title)))])
 
+(defn- report-view
+  "A step of type report: its markdown alone, and that it failed or was
+  skipped when it did (its text then says why)."
+  [step]
+  (let [texts (for [block (:blocks (:result step))
+                    :when (and (map? block) (= "markdown" (:type block)))]
+                (:text block))]
+    [:section {:class (str parts/card " flex flex-col gap-4 px-4 py-4")}
+     (when (#{:failed :skipped} (:state step)) [:div (step-chip (:state step))])
+     (if (empty? texts)
+       [:p {:class parts/muted} "Nothing to show."]
+       (map markdown/render texts))]))
+
 (defn- step-view [r step ctx]
   (let [result (:result step)]
     (cond
@@ -697,6 +710,7 @@
                             "This step was not run."))]
       (contains? result :markdown)
       [:section {:class (str parts/card " px-4 py-3")} (markdown/render (:markdown result))]
+      (= :report (:type step)) (report-view step)
       :else
       [:div {:class "flex flex-col gap-4"}
        (when (seq (:meta result))

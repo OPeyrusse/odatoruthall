@@ -15,9 +15,11 @@
 -- made of steps that run side by side, each step naming the file it will
 -- write when it ends -- then a status it keeps up to date, then each step's
 -- file as the step ends. A step's file is a list of generic blocks (text,
--- code, figures, tables, findings) or plain markdown, shown as it comes. So
+-- code, figures, tables, findings) or plain markdown, shown as it comes. A
+-- step may also be typed as a report, a text with no finding to judge. So
 -- Owllie can add an agent, a phase or a section without anything here
--- changing; only the few block types and the two files above are shared.
+-- changing; only the few block and step types and the two files above are
+-- shared.
 --
 -- So the results repository, not this installation, is where a run lives. The
 -- installation keeps only what the branch cannot say: that a review was asked
@@ -98,6 +100,12 @@ enum StepState {
     | unreadable        -- a result that cannot be read, once the run has ended
 }
 
+enum StepType {
+    blocks              -- generic blocks, findings among them
+    | report            -- a text to read as it is: nothing in it has a
+                        -- severity, and nothing is judged
+}
+
 enum FindingVerdict { relevant | false_positive }
 
 ------------------------------------------------------------
@@ -115,6 +123,8 @@ value RunStep {
     id: String
     title: String
     file: String
+    type: StepType      -- blocks when the process does not say, or says one
+                        -- not known here
     state: StepState
 }
 
@@ -595,6 +605,9 @@ rule StepStatesAreReadFromTheirFiles {
         -- block of a type not known here is shown as such, with what it
         -- holds; a process of another major schema version is shown with a
         -- warning.
+        -- A step's type comes from the process, so it is known before the
+        -- step ends. Runs written before types existed name none: their
+        -- steps are all blocks, and read as they always did.
 }
 
 rule ResultsBranchGone {
