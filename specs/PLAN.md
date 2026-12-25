@@ -326,6 +326,10 @@ These settle worklog:
   list of generic blocks — markdown, code, stats, table, findings — or plain
   markdown. owldesk knows nothing else of Owllie, so the review can change
   without owldesk changing.
+- **Charts are specs, drawn by Vega.** The server writes a declarative
+  Vega-Lite spec from the data, and the browser draws it; no chart is drawn by
+  hand in SVG or HTML. The library is served from the installation, like the
+  other assets, and loaded only by the pages that have a chart.
 - **Timeouts are spec constants** (start timeout, stall threshold, reading
   intervals), to be tuned once real runs have been timed.
 

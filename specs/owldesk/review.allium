@@ -108,6 +108,12 @@ enum StepType {
 
 enum FindingVerdict { relevant | false_positive }
 
+enum CountedSeverity {
+    -- The severities worth counting step by step, the worst first. An info
+    -- is shown in its step and counted nowhere else.
+    blocker | major | minor
+}
+
 ------------------------------------------------------------
 -- Value Types
 ------------------------------------------------------------
@@ -115,6 +121,11 @@ enum FindingVerdict { relevant | false_positive }
 value PullRequestReference {
     repository: settings/RepositoryReference
     number: Integer
+}
+
+value FindingCount {
+    severity: CountedSeverity
+    count: Integer
 }
 
 value RunStep {
@@ -126,6 +137,9 @@ value RunStep {
     type: StepType      -- blocks when the process does not say, or says one
                         -- not known here
     state: StepState
+    finding_counts: List<FindingCount>  -- how many findings the step raised,
+                        -- by severity; empty when it raised none that counts,
+                        -- and always for a report
 }
 
 value RunFailure {
@@ -608,6 +622,19 @@ rule StepStatesAreReadFromTheirFiles {
         -- A step's type comes from the process, so it is known before the
         -- step ends. Runs written before types existed name none: their
         -- steps are all blocks, and read as they always did.
+}
+
+rule StepFindingsAreCounted {
+    when: ResultsBranchObserved(branch)
+    ensures: StepFindingCountsDerived(branch: branch)
+
+    @guidance
+        -- A step's findings are counted from its own findings blocks, by
+        -- severity. A finding counts when the checks kept it, or merged it
+        -- into another: each step that raised it counts it, so the counts of
+        -- the steps can add up to more than the summary's. One the checks
+        -- rejected or dropped, an info, and one of a severity not known here
+        -- do not count. A finding with no status counts as kept.
 }
 
 rule ResultsBranchGone {
