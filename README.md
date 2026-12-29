@@ -329,6 +329,23 @@ The built assets are committed, so the jar and the image build without Node.
 Rebuild them when a view uses a Tailwind class it has not used before, or when
 `components/ui/js` changes.
 
+## Working from the REPL
+
+```sh
+./scripts/repl.sh                                   # use the REPL listening here, or start one
+./scripts/repl-eval.sh "(require 'odato.repl)"      # evaluate in it (needs Babashka)
+./scripts/repl-eval.sh "(odato.repl/start!)"        # the server on the demo data, on port 7778
+./scripts/repl-eval.sh "(odato.repl/test! 'odato.worklog.interface-test)"
+./scripts/repl.sh stop
+```
+
+An editor's REPL works as well, as long as it writes _.nrepl-port_ and has the
+`:dev:test` aliases. One started by `repl.sh` is given none of the variables
+of _.env.example_, so no credential.
+
+Claude Code works the same way, with the `clojure-repl` skill
+(_.claude/skills/clojure-repl_).
+
 ## The workspace
 
 Polylith, laid out one component per specification slice. It is plain
