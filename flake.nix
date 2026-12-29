@@ -53,6 +53,7 @@
           packages = [
             pkgs.jdk25_headless
             pkgs.clojure
+            pkgs.babashka
             pkgs.nodejs_22
           ];
         };
